@@ -11,6 +11,9 @@ create_directories() {
         "$HOME/.gnupg"
         "$HOME/.config/zsh"
         "$HOME/dev"
+        "$HOME/dev/personal"
+        "$HOME/dev/oss"
+        "$HOME/dev/ventures"
     )
 
     for i in "${DIRECTORIES[@]}"; do

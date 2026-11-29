@@ -120,6 +120,18 @@ Included after `~/.gitconfig`. Keep the Git identity and signing key here. `make
     program = /Applications/1Password.app/Contents/MacOS/op-ssh-sign
 ```
 
+<h4 id="dev-layout">`~/dev`</h4>
+
+Every repository lives one level down in a group folder, the same on every Mac:
+
+| Folder | Holds |
+| --- | --- |
+| `~/dev/personal/` | Your own projects |
+| `~/dev/oss/` | Forks of and contributions to other people's projects |
+| `~/dev/ventures/` | Startups, kept apart from personal projects |
+
+Repositories in all three use `~/.gitconfig.personal`, included after `~/.gitconfig.local`, so a work Mac can keep its work identity in `.local` and still commit personal work with your own email. GitHub is the hub between Macs: run `dev-status` to list repositories whose work exists only on the current Mac, and `dev-status --fetch` to also see commits pushed from another one.
+
 <h2 id="adding-dotfiles">⏫ Adding Dotfiles</h2>
 
 [GNU Stow](https://www.gnu.org/software/stow/) links each top-level package directory into `$HOME`. The contents of a package mirror their path relative to `$HOME`:
