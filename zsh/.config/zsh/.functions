@@ -29,3 +29,51 @@ function tinker()
        php artisan tinker --execute="dd($1);"
   fi
 }
+
+# List repos in ~/dev with work that exists only on this machine: uncommitted
+# changes, unpushed commits or branches, no remote, or not in git. --fetch also checks
+# for commits pushed from another machine; --quiet prints one line or nothing.
+function dev-status() {
+  local fetch=0 quiet=0 arg d out="" n=0 dirty unpushed localonly behind b u t
+  local -a issues
+  for arg in "$@"; do
+    case $arg in --fetch) fetch=1 ;; --quiet) quiet=1 ;; esac
+  done
+  for d in ${DEV_STATUS_ROOT:-$HOME/dev}/*(N/); do
+    issues=()
+    if [[ ! -e $d/.git ]]; then
+      issues+="not in git"
+    else
+      git -C $d remote get-url origin &>/dev/null || issues+="no remote"
+      (( fetch )) && git -C $d fetch -q 2>/dev/null
+      dirty=$(git -C $d status --porcelain 2>/dev/null | wc -l | tr -d ' ')
+      (( dirty )) && issues+="$dirty uncommitted"
+      # Commits ahead of a live upstream, and branches never pushed that hold
+      # commits no remote has. Branches whose upstream is [gone] were merged.
+      unpushed=0 localonly=0
+      while IFS='|' read -r b u t; do
+        if [[ -z $u ]]; then
+          [[ -n $(git -C $d log -1 --format=%h $b --not --remotes 2>/dev/null) ]] && (( localonly++ ))
+        elif [[ $t == *ahead* ]]; then
+          (( unpushed += ${${t#*ahead }%%[^0-9]*} ))
+        fi
+      done < <(git -C $d for-each-ref refs/heads --format='%(refname:short)|%(upstream:short)|%(upstream:track)')
+      (( unpushed )) && issues+="$unpushed unpushed commits"
+      (( localonly )) && issues+="$localonly never-pushed branches"
+      behind=$(git -C $d rev-list --count HEAD..@{u} 2>/dev/null)
+      (( behind )) && issues+="$behind behind"
+    fi
+    if (( ${#issues} )); then
+      out+="  ${d:t}: ${(j:, :)issues}"$'\n'
+      (( n++ ))
+    fi
+  done
+  if (( quiet )); then
+    (( n )) && print "dev-status: $n repos in ~/dev hold work that is only on this Mac. Run dev-status."
+  elif (( n )); then
+    print -n -- "$out"
+  else
+    print "Every repo in ~/dev is committed and pushed."
+  fi
+  return 0
+}

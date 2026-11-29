@@ -1,3 +1,11 @@
 source "${ZDOTDIR}/.aliases"
 source "${ZDOTDIR}/.functions"
 [[ -f "${HOME}/.zshrc.local" ]] && source "${HOME}/.zshrc.local"
+
+# Once a day, the first shell flags repos whose work exists only on this machine
+() {
+  local stamp=${XDG_CACHE_HOME:-$HOME/.cache}/dev-status-day
+  [[ -r $stamp && $(<$stamp) == $(date +%F) ]] && return
+  mkdir -p ${stamp:h} && print -r -- $(date +%F) >| $stamp
+  dev-status --quiet
+}
