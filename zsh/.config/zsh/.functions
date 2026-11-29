@@ -56,8 +56,13 @@ function dev-status() {
     if [[ ! -e $d/.git ]]; then
       issues+="not in git"
     else
-      git -C $d remote get-url origin &>/dev/null || issues+="no remote"
-      (( fetch )) && git -C $d fetch -q 2>/dev/null
+      if git -C $d remote get-url origin &>/dev/null; then
+        # A fetch that fails usually means the remote repository is gone,
+        # leaving this checkout as the only copy of its commits.
+        (( fetch )) && { GIT_TERMINAL_PROMPT=0 git -C $d fetch -q 2>/dev/null || issues+="fetch failed (remote gone?)"; }
+      else
+        issues+="no remote"
+      fi
       dirty=$(git -C $d status --porcelain 2>/dev/null | wc -l | tr -d ' ')
       (( dirty )) && issues+="$dirty uncommitted"
       # Commits ahead of a live upstream, and branches never pushed that hold
