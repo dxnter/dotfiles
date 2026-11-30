@@ -3,11 +3,15 @@
 # Reload after editing: cmd+shift+,
 
 # ── Font ──────────────────────────────────────────────────────────────
-# Ghostty bundles Nerd Font symbols, so plain Fira Code shows Starship and lsd icons.
-font-family = Fira Code
+# Ghostty bundles Nerd Font symbols, so plain JetBrains Mono shows Starship and lsd icons.
+# It has true italics (bat's Carbonfox theme uses them); Fira Code only had slanted regular.
+font-family = JetBrains Mono
 font-size = 14
-font-thicken = true
-adjust-cell-height = 15%
+font-thicken = false
+adjust-cell-height = 25%
+# Show the characters as typed: no === or != ligatures.
+font-feature = -calt
+font-feature = -liga
 
 # ── Theme ─────────────────────────────────────────────────────────────
 # Browse others with: ghostty +list-themes
@@ -21,8 +25,8 @@ window-colorspace = display-p3
 macos-titlebar-style = tabs
 window-width = 120
 window-height = 34
-window-padding-x = 16
-window-padding-y = 12
+window-padding-x = 20
+window-padding-y = 16
 window-padding-balance = true
 window-padding-color = extend
 background-opacity = 0.95
@@ -32,6 +36,9 @@ window-save-state = always
 
 # ── Cursor and input ──────────────────────────────────────────────────
 cursor-style = bar
+# Purple, the accent the prompt and fzf use, so the thin bar stands out from white text.
+cursor-color = #be95ff
+cursor-text = #161616
 cursor-style-blink = false
 mouse-hide-while-typing = true
 copy-on-select = clipboard

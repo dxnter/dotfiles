@@ -83,7 +83,7 @@ cask "chatgpt"
 
 # Fonts
 cask "font-fira-code"
-cask "font-jetbrains-mono" # VS Code
+cask "font-jetbrains-mono" # Ghostty and VS Code
 
 if work
   cask "jetbrains-toolbox"

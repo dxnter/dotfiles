@@ -65,7 +65,7 @@ make ssh
 
 Node comes from mise even though Herd installs its own nvm: `.zprofile` puts mise's shims on `PATH` for GUI apps and scripts, and `.zshrc` runs `mise activate` last, so mise wins. mise also switches Node from a project's `.nvmrc` or `.node-version`. Loading nvm costs about a second per shell, so `.zshrc` loads it only when `nvm` is called; keep Herd's `source nvm.sh` and `nvm use` lines out of `~/.zshrc`.
 
-**Ghostty** is the terminal. Its config lives in [`ghostty/.config/ghostty/config.ghostty`](ghostty/.config/ghostty/config.ghostty): Fira Code (Ghostty bundles Nerd Font symbols, so Starship and lsd icons need no patched font), the Carbonfox theme, and shell integration that keeps `sudo` and `ssh` working with Ghostty's terminfo. Reload it with <kbd>⌘</kbd><kbd>⇧</kbd><kbd>,</kbd>.
+**Ghostty** is the terminal. Its config lives in [`ghostty/.config/ghostty/config.ghostty`](ghostty/.config/ghostty/config.ghostty): JetBrains Mono (Ghostty bundles Nerd Font symbols, so Starship and lsd icons need no patched font), the Carbonfox theme, and shell integration that keeps `sudo` and `ssh` working with Ghostty's terminfo. Reload it with <kbd>⌘</kbd><kbd>⇧</kbd><kbd>,</kbd>.
 
 The shell's other tools follow Carbonfox too. [Starship](starship/.config/starship.toml) defines the theme's colors as a named palette. bat and delta use the Carbonfox syntax theme in [`bat/.config/bat/themes`](bat/.config/bat/themes); `make links` rebuilds bat's theme cache, which both read. lsd takes its colors from [`lsd/.config/lsd/colors.yaml`](lsd/.config/lsd/colors.yaml) and file-name colors from `LS_COLORS` in `.zshrc`. fzf and Tab completion (fzf-tab) get their colors and layout from `FZF_DEFAULT_OPTS` in `.zshenv`.
 
