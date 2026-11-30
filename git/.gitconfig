@@ -13,7 +13,8 @@
   status = auto
   ui = true
 [delta]
-  side-by-side = true
+  # Side-by-side only in windows 160+ columns wide: see _delta_width in .zshrc
+  line-numbers = true
   # bat's Carbonfox theme (bat/.config/bat/themes), matching Ghostty
   syntax-theme = Carbonfox
   minus-style = syntax "#3b1d2b"

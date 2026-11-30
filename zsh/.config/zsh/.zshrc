@@ -26,6 +26,10 @@ zstyle ':fzf-tab:complete:(cd|ls|lsd|cat|bat|code|nvim|vim|less):*' fzf-preview 
 # Comments in palette 8 grey; zsh-syntax-highlighting's default (black, bold) is invisible on Carbonfox
 ZSH_HIGHLIGHT_STYLES[comment]='fg=8'
 
+# delta: side-by-side only when the window has room for two panes, unified otherwise
+_delta_width() { (( COLUMNS >= 160 )) && export DELTA_FEATURES=+side-by-side || unset DELTA_FEATURES }
+autoload -Uz add-zsh-hook && add-zsh-hook precmd _delta_width
+
 # History (set after oh-my-zsh, which resets HISTFILE)
 export HISTFILE="${ZDOTDIR}/.zsh_history"
 HISTSIZE=100000
