@@ -53,6 +53,7 @@ make ssh
 | `make backup` | Copy current dotfiles into `backup/`                      |
 | `make ssh`    | Set up a 1Password ed25519 key for GitHub and commit signing, and use `gh` for HTTPS credentials |
 | `make vscode` | Install each VS Code profile's extensions from `vscode/profiles/` and remove the rest |
+| `make dev-sync` | Schedule `dev-sync` (daily at 09:30 and at login); skipped on a work Mac |
 
 <h2 id="software">💾 Software</h2>
 
@@ -131,6 +132,10 @@ Every repository lives one level down in a group folder, the same on every Mac:
 | `~/dev/ventures/` | Startups, kept apart from personal projects |
 
 Repositories in all three use `~/.gitconfig.personal`, included after `~/.gitconfig.local`, so a work Mac can keep its work identity in `.local` and still commit personal work with your own email. GitHub is the hub between Macs: run `dev-status` to list repositories whose work exists only on the current Mac, and `dev-status --fetch` to also see commits pushed from another one.
+
+Every personal Mac holds the same repositories. [`bin/dev-sync`](bin/dev-sync) clones each repository you own on GitHub that isn't archived, isn't a fork and doesn't carry the topic `no-sync`, and registers it as a T3 Code project. A repository with the topic `venture` goes in `~/dev/ventures`, agent-config in `~/.agents`, dotfiles in `~/.dotfiles`, and the rest in `~/dev/personal`. When a repository is archived, its checkout goes to the Trash once nothing in it exists only on this Mac: no uncommitted, stashed or unpushed work and no ignored file a build can't remake. Otherwise dev-sync reports it and leaves it. It never fetches, pulls or touches anything else, and it refuses to run on a work Mac.
+
+launchd runs it daily and at login, and catches up when a Mac wakes, so each Mac converges on its own whether or not the other is on. Its problems (a failed clone, a folder in the way, an archived checkout with local work, no run in three days) appear under `dev-status` in the first shell of the day. Run `dev-sync --dry-run` to see what a run would change.
 
 <h2 id="adding-dotfiles">⏫ Adding Dotfiles</h2>
 

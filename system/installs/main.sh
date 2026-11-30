@@ -13,6 +13,7 @@ print_info "• Installs"
 ./zsh.sh
 ./../create_symlinks.sh
 ./mise.sh
+./dev_sync.sh
 ./cleanup.sh
 
 print_success "macOS installs complete"

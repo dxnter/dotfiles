@@ -1,0 +1,200 @@
+#!/bin/zsh
+# dev-sync: make this Mac hold exactly the GitHub repositories it should.
+#
+#   - Every repository dxnter owns that is not archived, not a fork and not
+#     tagged `no-sync` is checked out at its standard path and registered as a
+#     T3 Code project. agent-config lives at ~/.agents, dotfiles at
+#     ~/.dotfiles, a repository tagged `venture` in ~/dev/ventures, the rest in
+#     ~/dev/personal.
+#   - An archived repository's checkout goes to the Trash when nothing in it
+#     exists only here; otherwise it is reported.
+#   - Nothing else is changed, and nothing is fetched or pulled, so a
+#     background run never prompts for an SSH key.
+#
+# Each Mac runs it for itself (launchd, daily and at login; see
+# system/installs/dev_sync.sh), so the other Mac being asleep never matters.
+# Problems go to ~/.cache/dev-sync/problems, which dev-status prints.
+emulate -L zsh
+setopt pipefail
+
+# --dry-run prints what a run would change and changes nothing.
+DRY=0
+[[ ${1:-} == --dry-run ]] && DRY=1
+
+OWNER="dxnter"
+STATE="${XDG_CACHE_HOME:-$HOME/.cache}/dev-sync"
+TRASH_LIMIT=5
+# Ignored files a clean checkout may still hold: rebuilt by an install or a build.
+REBUILDABLE='^(node_modules|dist|build|out|target|\.next|\.turbo|\.venv|venv|__pycache__|\.pytest_cache|coverage|cache|\.cache|\.DS_Store|CLAUDE\.md|.*\.tsbuildinfo)$'
+
+export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+export GIT_TERMINAL_PROMPT=0
+
+# A work Mac never holds personal repositories.
+if [[ ",${MISE_ENV:-}," == *",work,"* ]] || grep -qsE 'MISE_ENV=.*work' "$HOME/.zshenv.local"; then
+  print -u2 "dev-sync: this is a work Mac; doing nothing."
+  exit 0
+fi
+
+mkdir -p "$STATE"
+lock="$STATE/lock"
+if ! mkdir "$lock" 2>/dev/null; then
+  # A lock older than two hours belongs to a run that died.
+  if [[ -n $(find "$lock" -maxdepth 0 -mmin +120 2>/dev/null) ]]; then
+    rmdir "$lock" && mkdir "$lock" || exit 0
+  else
+    exit 0
+  fi
+fi
+trap 'rmdir "$lock" 2>/dev/null' EXIT
+
+typeset -a problems
+problem() { problems+=("$1") }
+finish() {
+  if (( DRY )); then
+    (( $#problems )) && print -rl -- "problems:" "  "${^problems}
+    exit 0
+  fi
+  : >| "$STATE/problems.new"
+  (( $#problems )) && print -rl -- $problems >> "$STATE/problems.new"
+  mv "$STATE/problems.new" "$STATE/problems"
+  date +%s >| "$STATE/last-run"
+  exit 0
+}
+lower() { print -r -- "${(L)1}" }
+tilde() { print -r -- "${1/#$HOME/~}" }
+
+dest_for() { # name topics
+  case $1 in
+    agent-config) print -r -- "$HOME/.agents" ;;
+    dotfiles) print -r -- "$HOME/.dotfiles" ;;
+    *) if [[ ",$2," == *",venture,"* ]]; then print -r -- "$HOME/dev/ventures/$1"; else print -r -- "$HOME/dev/personal/$1"; fi ;;
+  esac
+}
+
+# owner/name of a checkout's origin, lower case, from an https or ssh URL.
+origin_of() {
+  git -C "$1" remote get-url origin 2>/dev/null |
+    sed -E 's#^(https://|ssh://)?(git@)?github\.com[:/]##; s#\.git$##' | tr '[:upper:]' '[:lower:]'
+}
+
+# ---------------------------------------------------------------------------
+# What GitHub says. Act on nothing unless this listing succeeds.
+
+if ! listing=$(gh repo list "$OWNER" --limit 1000 --json name,isArchived,isFork,repositoryTopics \
+    --jq '.[] | [.name, .isArchived, .isFork, ([.repositoryTopics[]?.name] | join(","))] | @tsv' 2>&1); then
+  problem "couldn't list GitHub repositories: ${listing%%$'\n'*}"
+  finish
+fi
+if [[ -z $listing ]]; then
+  problem "GitHub listed no repositories for $OWNER; changed nothing"
+  finish
+fi
+
+typeset -A active archived known
+typeset name is_archived is_fork topics lname dest out d slug here partial target
+for line in "${(@f)listing}"; do
+  IFS=$'\t' read -r name is_archived is_fork topics <<<"$line"
+  lname=$(lower "$name")
+  known[$lname]=1
+  if [[ $is_archived == true ]]; then
+    archived[$lname]=$name
+  elif [[ $is_fork == false && ",$topics," != *",no-sync,"* ]]; then
+    active[$lname]="$name"$'\t'"$(dest_for "$name" "$topics")"
+  fi
+done
+
+# ---------------------------------------------------------------------------
+# Every active repository: checked out where it belongs and registered in T3.
+
+have_t3=1
+if ! command -v t3 >/dev/null; then
+  have_t3=0
+  problem "t3 isn't installed; repositories aren't registered in T3 Code"
+fi
+
+for lname in ${(k)active}; do
+  IFS=$'\t' read -r name dest <<<"${active[$lname]}"
+  if [[ ! -e $dest ]] && (( DRY )); then
+    print "would clone $OWNER/$name into $(tilde "$dest") and register it"
+    continue
+  elif [[ ! -e $dest ]]; then
+    mkdir -p "${dest:h}"
+    partial="$dest.dev-sync-partial"
+    rm -rf "$partial"
+    if out=$(git clone --quiet "https://github.com/$OWNER/$name.git" "$partial" 2>&1); then
+      mv "$partial" "$dest"
+    else
+      rm -rf "$partial"
+      problem "$name: clone failed: ${out%%$'\n'*}"
+      continue
+    fi
+  elif [[ ! -e $dest/.git ]]; then
+    problem "$name: $(tilde "$dest") exists but isn't a git checkout"
+    continue
+  elif [[ $(origin_of "$dest") != $(lower "$OWNER/$name") ]]; then
+    problem "$name: $(tilde "$dest") is a checkout of $(origin_of "$dest"), not $OWNER/$name"
+    continue
+  fi
+  if (( have_t3 && ! DRY )); then
+    if ! out=$(t3 project add "$dest" --title "$name" 2>&1) && [[ $out != *ProjectAlreadyExistsError* ]]; then
+      problem "$name: couldn't register in T3 Code: $(grep -m1 -oE '[A-Za-z]*Error: .*' <<<"$out" | cut -c1-160)"
+    fi
+  fi
+done
+
+# ---------------------------------------------------------------------------
+# Every checkout of an owned repository that isn't where it should be.
+
+typeset -a checkouts
+for d in "$HOME"/dev/*/*(N/) "$HOME/.agents" "$HOME/.dotfiles"; do
+  # A worktree (.git is a file) belongs to its main checkout; skip it.
+  [[ -d $d/.git ]] && checkouts+=("$d")
+done
+
+# Nothing here that exists nowhere else: no uncommitted or stashed work, no
+# commit missing from the remote refs, and no ignored file a build can't remake.
+clean() {
+  local d=$1 ignored
+  [[ -z $(git -C "$d" status --porcelain 2>/dev/null) ]] || return 1
+  [[ -z $(git -C "$d" stash list 2>/dev/null) ]] || return 1
+  [[ -z $(git -C "$d" log --branches --not --remotes --format=%h -1 2>/dev/null) ]] || return 1
+  ignored=$(git -C "$d" status --ignored --porcelain 2>/dev/null | sed -n 's/^!! //p' |
+    sed 's#/$##; s#.*/##' | grep -vE "$REBUILDABLE")
+  [[ -z $ignored ]]
+}
+
+trashed=0
+for d in $checkouts; do
+  slug=$(origin_of "$d")
+  [[ $slug == $(lower "$OWNER")/* ]] || continue
+  lname=${slug#*/}
+  here=$(tilde "$d")
+  if (( ${+active[$lname]} )); then
+    IFS=$'\t' read -r name dest <<<"${active[$lname]}"
+    [[ $d == "$dest" ]] || problem "$name: also checked out at $here; it belongs at $(tilde "$dest")"
+  elif (( ${+archived[$lname]} )); then
+    name=${archived[$lname]}
+    if ! clean "$d"; then
+      problem "$name is archived but $here holds work that isn't on GitHub; push or move it, then trash the folder"
+    elif (( DRY )); then
+      print "would trash $here (archived, clean)"
+    elif (( trashed >= TRASH_LIMIT )); then
+      problem "$name is archived; $here is clean and waits for the next run (at most $TRASH_LIMIT a run)"
+    elif (( have_t3 )) && ! out=$(t3 project remove "$d" 2>&1) && [[ $out != *ProjectNotFoundError* ]]; then
+      problem "$name is archived and $here is clean, but T3 Code kept its project (it has threads); remove it in T3 Code and the next run trashes the folder"
+    else
+      target="$HOME/.Trash/${d:t}-$(date +%Y%m%d-%H%M%S)"
+      if mv "$d" "$target"; then
+        (( trashed++ ))
+      else
+        problem "$name is archived; couldn't move $here to the Trash"
+      fi
+    fi
+  elif (( ! ${+known[$lname]} )); then
+    problem "$here points at $slug, which GitHub doesn't list (renamed or deleted?)"
+  fi
+  # A fork or a `no-sync` repository is left alone.
+done
+
+finish

@@ -92,5 +92,13 @@ function dev-status() {
   else
     print "Every repo in ~/dev is committed and pushed."
   fi
+  # What dev-sync (bin/dev-sync, run by launchd) couldn't fix, and whether it still runs.
+  local sync=${XDG_CACHE_HOME:-$HOME/.cache}/dev-sync
+  if [[ -e $HOME/Library/LaunchAgents/local.dotfiles.dev-sync.plist ]]; then
+    [[ -n $(<$sync/problems 2>/dev/null) ]] && print -- "dev-sync:" && sed 's/^/  /' $sync/problems
+    local last=$(<$sync/last-run 2>/dev/null)
+    (( $(date +%s) - ${last:-0} > 3 * 86400 )) &&
+      print "dev-sync: hasn't finished a run in over 3 days; see $sync/launchd.log"
+  fi
   return 0
 }

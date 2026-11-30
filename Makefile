@@ -29,4 +29,7 @@ prefs:
 vscode:
 		./system/installs/vscode.sh
 
-.PHONY: setup brew mise backup ssh links unlink prefs vscode
+dev-sync:
+		./system/installs/dev_sync.sh
+
+.PHONY: setup brew mise backup ssh links unlink prefs vscode dev-sync
