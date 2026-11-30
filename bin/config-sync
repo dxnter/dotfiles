@@ -19,7 +19,8 @@
 #     because they install software or change system settings: their make
 #     target goes on a to-do list that new prompts and dev-status show
 #
-# On a work Mac (MISE_ENV=work) it keeps ~/.dotfiles and ~/.agents only.
+# On a work Mac (MISE_ENV=work) it keeps ~/.dotfiles and ~/.agents only, each
+# from the repository its origin names.
 #
 # launchd runs it every 15 minutes and at login (system/installs/config_sync.sh),
 # and runs a missed interval when the Mac wakes. Problems go to
@@ -75,6 +76,8 @@ take_lock() {
 }
 
 tilde() { print -r -- "${1/#$HOME/~}" }
+# The repository name in a checkout's origin URL: dxnter/agent-config.git -> agent-config.
+origin_name() { local u; u=$(git -C "$1" remote get-url origin 2>/dev/null) || return 1; u=${u%.git}; print -r -- "${u##*[/:]}" }
 commits() { (( $1 == 1 )) && print "1 new commit" || print "$1 new commits" }
 short() { git -C "$1" rev-parse --short "$2" }
 
@@ -99,11 +102,13 @@ fi
 
 typeset -A dests
 typeset line
-# A work Mac runs no dev-sync and holds no personal repositories: it keeps only
-# the configuration it shares with the personal Macs, at their fixed paths.
+# A work Mac runs no dev-sync and holds no personal repositories: it keeps
+# ~/.dotfiles and ~/.agents, each from the repository its origin names (the work
+# Mac's ~/.agents is northwestern-agent-config, not agent-config).
 if [[ ",${MISE_ENV:-}," == *",work,"* ]] || grep -qsE 'MISE_ENV=.*work' "$HOME/.zshenv.local"; then
-  [[ -d $HOME/.dotfiles/.git ]] && dests[dotfiles]=$HOME/.dotfiles
-  [[ -d $HOME/.agents/.git ]] && dests[agent-config]=$HOME/.agents
+  for line in $HOME/.dotfiles $HOME/.agents; do
+    [[ -d $line/.git ]] && dests[$(origin_name "$line")]=$line
+  done
 elif [[ -r $LIST ]]; then
   for line in "${(@f)$(<$LIST)}"; do
     [[ -n $line ]] && dests[${line%%$'\t'*}]=${line#*$'\t'}
@@ -213,10 +218,11 @@ after_dotfiles() { # dir old new
   (( reload && ! DRY )) && notices+=("dotfiles updated to $(short "$d" "$3"): run exec zsh in open shells to load it")
 }
 
-after_agent-config() { # dir old new
+after_agents() { # dir old new
+  [[ -x $1/install.sh ]] || return
   (( DRY )) && { print "would run install.sh"; return }
   local out
-  out=$("$1/install.sh" 2>&1) || problem "agent-config: install.sh failed: ${out##*$'\n'}"
+  out=$("$1/install.sh" 2>&1) || problem "$name: install.sh failed: ${out##*$'\n'}"
 }
 
 typeset name d url here out head remote branch c n
@@ -225,6 +231,13 @@ for name in ${(ko)dests}; do
   d=${dests[$name]}
   here=$(tilde "$d")
   [[ -d $d/.git ]] || { problem "$name: $here isn't a git checkout"; continue }
+  # Fetch only the repository the checkout's own origin names, so a mislabelled
+  # path can never pull another repository into it.
+  out=$(git -C "$d" remote get-url origin 2>/dev/null)
+  if [[ $(origin_name "$d") != "$name" || ( $out == *github.com* && ${(L)out} != *github.com[:/]${(L)OWNER}/* ) ]]; then
+    problem "$name: $here's origin is ${out:-missing}, not $OWNER/$name; not syncing it"
+    continue
+  fi
   url="$REMOTE/$name.git"
   # An explicit refspec keeps origin/main current, so git status and dev-status agree.
   if ! out=$(git -C "$d" fetch --quiet --no-tags "$url" "+refs/heads/${BRANCH}:refs/remotes/origin/$BRANCH" 2>&1); then
@@ -277,7 +290,10 @@ for name in ${(ko)dests}; do
   else
     print -r -- "$(date +%s)"$'\t'"$name"$'\t'"$head"$'\t'"$remote" >> "$STATE/applied"
   fi
-  (( $+functions[after_$name] )) && after_$name "$d" "$head" "$remote"
+  case $d in
+    ($HOME/.dotfiles) after_dotfiles "$d" "$head" "$remote" ;;
+    ($HOME/.agents) after_agents "$d" "$head" "$remote" ;;
+  esac
 done
 
 finish
