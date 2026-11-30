@@ -51,7 +51,6 @@ desktop.ini
 
 agents/
 
-CLAUDE.md
 .claude/*
 SENTRY_REPORT.md
 vapor-migration-evaluation/
