@@ -2,6 +2,13 @@
 # File-name colors come from LS_COLORS (zsh/.config/zsh/.zshrc); everything else from colors.yaml.
 color:
   theme: custom
-date: "+%b %e %Y %H:%M"
+date: relative
+size: short
+# Owner and group are always the same here; leave the width to the file name.
+blocks:
+  - permission
+  - size
+  - date
+  - name
 sorting:
   dir-grouping: first
