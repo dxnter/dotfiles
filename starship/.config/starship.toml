@@ -3,7 +3,8 @@
 # Get editor completions based on the config schema
 "$schema" = "https://starship.rs/config-schema.json"
 
-add_newline = false
+# A blank line between commands, so each prompt starts a visible block.
+add_newline = true
 
 command_timeout = 5000
 
@@ -11,12 +12,15 @@ command_timeout = 5000
 # (~/Downloads after login), which prints a "Scanning current directory timed out" warning.
 scan_timeout = 100
 
-# One line: context on the left, languages pushed right by $fill. Input wraps to the next line.
+# Two lines: context on the left and languages pushed right by $fill, then a line of its own
+# for typing. A narrow window wraps line 1 but never the command, and resizing doesn't
+# leave a stale copy of the prompt behind. ❯ turns red, and the exit code shows, after a failure.
 format = """
 $username\
 $hostname\
 $directory\
 $git_branch\
+$git_commit\
 $git_state\
 $git_status\
 $package\
@@ -29,14 +33,17 @@ $rust\
 $java\
 $golang\
 $python\
-$docker\
+$docker_context\
 $terraform\
 $vagrant\
 $conda\
 $aws\
 $container\
+$cmd_duration\
+$status\
 $jobs\
-$cmd_duration"""
+$line_break\
+$character"""
 
 # Carbonfox (github.com/EdenEast/nightfox.nvim), matching Ghostty's theme.
 # Carbonfox has no true yellow or orange: its "yellow" is teal.
@@ -56,8 +63,15 @@ pink = "#ff7eb6"
 [fill]
 symbol = " "
 
-[line_break]
-disabled = true
+[character]
+success_symbol = "[❯](purple)"
+error_symbol = "[❯](red)"
+
+[status]
+disabled = false
+symbol = "✘ "
+format = "[$symbol$status]($style) "
+style = "red"
 
 # Path before the repository dimmed, repository name bright, path inside it blue.
 [directory]
@@ -74,6 +88,8 @@ truncate_to_repo = false
 symbol = " "
 format = "[$symbol$branch]($style) "
 style = "purple"
+truncation_length = 32
+truncation_symbol = "…"
 
 [git_status]
 format = "([$all_status$ahead_behind]($style) )"
@@ -88,8 +104,10 @@ ahead = "[⇡$count ](blue)"
 behind = "[⇣$count ](blue)"
 diverged = "[⇡$ahead_count ⇣$behind_count ](blue)"
 
+# Only shown on a detached HEAD, e.g. mid-rebase
 [git_commit]
-commit_hash_length = 8
+format = "[@$hash]($style) "
+commit_hash_length = 7
 style = "subtle"
 
 [git_state]
@@ -97,7 +115,8 @@ format = '\([$state( $progress_current/$progress_total)]($style)\) '
 style = "pink"
 
 [package]
-format = ' [$symbol$version]($style)'
+symbol = "󰏗 "
+format = "[$symbol$version]($style) "
 style = "subtle"
 
 [jobs]
@@ -109,34 +128,69 @@ format = "[$symbol]($style) "
 [cmd_duration]
 min_time = 5_000
 show_milliseconds = false
-format = "[ $duration]($style)"
+format = "[ $duration]($style) "
 style = "teal"
 
-# Languages: coloured icon, muted version, so the right side stays quiet.
+# Languages: one shape for all of them. Coloured Nerd Font icon, muted version.
 [nodejs]
 format = "[$symbol]($style)[($version )](subtle)"
 style = "green"
 
 [bun]
+symbol = " "
 format = "[$symbol]($style)[($version )](subtle)"
+style = "pink"
 
 [php]
 symbol = " "
-format = "[$symbol]($style)[$version](subtle) "
+format = "[$symbol]($style)[($version )](subtle)"
 style = "purple"
 
 [python]
+symbol = " "
 format = '[${symbol}]($style)[${pyenv_prefix}(${version} )(\($virtualenv\) )](subtle)'
 style = "blue"
 
 [rust]
-symbol = " "
-format = "[$symbol]($style)[$version](subtle) "
+symbol = "󱘗 "
+format = "[$symbol]($style)[($version )](subtle)"
 style = "red"
 
 [golang]
-format = "[$symbol]($style)[$version](subtle) "
+symbol = " "
+format = "[$symbol]($style)[($version )](subtle)"
 style = "cyan"
 
+[java]
+symbol = " "
+format = "[$symbol]($style)[($version )](subtle)"
+style = "red"
+
+[docker_context]
+symbol = " "
+format = "[$symbol]($style)[$context ](subtle)"
+style = "cyan"
+
+[terraform]
+symbol = " "
+format = "[$symbol]($style)[($version )](subtle)"
+style = "purple"
+
+[pulumi]
+symbol = " "
+format = "[$symbol]($style)[($stack )](subtle)"
+
 [vagrant]
-format = '[$symbol]($style)[($version )](subtle)'
+format = "[$symbol]($style)[($version )](subtle)"
+
+[conda]
+symbol = " "
+format = "[$symbol]($style)[$environment ](subtle)"
+
+[aws]
+symbol = " "
+format = "[$symbol]($style)[($profile )(\\($region\\) )](subtle)"
+
+[container]
+symbol = " "
+format = "[$symbol]($style)[$name ](subtle)"
