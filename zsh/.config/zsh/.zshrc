@@ -23,6 +23,9 @@ zstyle ':fzf-tab:*' fzf-pad 4  # room for the border from FZF_DEFAULT_OPTS
 zstyle ':fzf-tab:complete:(cd|ls|lsd|cat|bat|code|nvim|vim|less):*' fzf-preview \
   '[[ -d $realpath ]] && lsd -1 --color=always --icon=always $realpath || bat --color=always --style=numbers --line-range=:200 $realpath'
 
+# Comments in palette 8 grey; zsh-syntax-highlighting's default (black, bold) is invisible on Carbonfox
+ZSH_HIGHLIGHT_STYLES[comment]='fg=8'
+
 # History (set after oh-my-zsh, which resets HISTFILE)
 export HISTFILE="${ZDOTDIR}/.zsh_history"
 HISTSIZE=100000
@@ -45,6 +48,10 @@ fi
 
 # mise last: its prompt hook re-asserts mise's runtimes ahead of anything the files above put on PATH (e.g. Herd's nvm)
 (( $+commands[mise] )) && eval "$(mise activate zsh)"
+
+# fzf key bindings: Ctrl-R history, Ctrl-T files (FZF_CTRL_T_COMMAND in .zshenv), Alt-C directories.
+# After mise, so fzf runs from its install directory rather than through the slower shim.
+(( $+commands[fzf] )) && source <(fzf --zsh)
 
 # Starship comes from mise, so initialise it after mise is active
 (( $+commands[starship] )) && eval "$(starship init zsh)"
