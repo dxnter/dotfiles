@@ -118,6 +118,6 @@ else
   cask "transmission"
 
   # Design and writing
-  cask "freecad"
+  cask "bambu-studio"
   cask "basictex"
 end
