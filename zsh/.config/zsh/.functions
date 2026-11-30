@@ -86,7 +86,7 @@ function dev-status() {
     fi
   done
   if (( quiet )); then
-    (( n )) && print "dev-status: $n repos in ~/dev hold work that is only on this Mac. Run dev-status."
+    (( n )) && print "dev-status: $n repos in ~/dev hold work only on this Mac or are behind. Run dev-status."
   elif (( n )); then
     print -n -- "$out"
   else

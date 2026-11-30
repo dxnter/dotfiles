@@ -27,7 +27,7 @@ TRASH_LIMIT=5
 # Ignored files a clean checkout may still hold: rebuilt by an install or a build.
 REBUILDABLE='^(node_modules|dist|build|out|target|\.next|\.turbo|\.venv|venv|__pycache__|\.pytest_cache|coverage|cache|\.cache|\.DS_Store|CLAUDE\.md|.*\.tsbuildinfo)$'
 
-export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+export PATH="$HOME/.local/bin:$HOME/.t3/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 export GIT_TERMINAL_PROMPT=0
 
 # A work Mac never holds personal repositories.
