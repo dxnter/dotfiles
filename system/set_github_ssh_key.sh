@@ -3,8 +3,15 @@
 cd "$(dirname "${BASH_SOURCE[0]}")" \
     && . "utils.sh"
 
-# The private key lives in 1Password and never touches disk. The agent serves
-# keys from the Private/Personal vault; only the public key is written to ~/.ssh.
+# Two keys per Mac:
+#   - SSH authentication: the private key lives in 1Password and never touches
+#     disk. The agent serves keys from the Private/Personal vault; only the
+#     public key is written to ~/.ssh.
+#   - Commit signing: an ed25519 key file that belongs to this Mac and never
+#     prompts, so commits made while nobody can approve 1Password (agents
+#     overnight, launchd jobs) are still signed. GitHub knows it only as a
+#     signing key, so it can't log in or push. config-sync applies only commits
+#     signed by a key on the GitHub account.
 
 declare -r OP_AGENT_SOCK="$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
 declare -r OP_SSH_SIGN="/Applications/1Password.app/Contents/MacOS/op-ssh-sign"
@@ -14,6 +21,8 @@ declare -r OP_SSH_SIGN="/Applications/1Password.app/Contents/MacOS/op-ssh-sign"
 KEY_NAME="$(scutil --get LocalHostName 2> /dev/null || hostname -s)"
 declare -r KEY_NAME
 declare -r PUBLIC_KEY_FILE="$HOME/.ssh/${KEY_NAME}.pub"
+declare -r SIGNING_KEY="$HOME/.ssh/${KEY_NAME}-signing"
+declare -r ALLOWED_SIGNERS="$HOME/.config/git/allowed_signers"
 
 declare -r GH="${XDG_DATA_HOME:-$HOME/.local/share}/mise/shims/gh"
 
@@ -130,31 +139,82 @@ add_ssh_configs() {
 
 }
 
-use_key_for_commit_signing() {
+use_machine_signing_key() {
 
-    local allowedSigners="$HOME/.config/git/allowed_signers"
-    local email=""
-    local key=""
-
-    email="$(git config --file "$HOME/.gitconfig.local" user.email)"
-    key="$(cut -d " " -f 1,2 "$PUBLIC_KEY_FILE")"
-
-    if [ -z "$email" ]; then
-        print_error "Set user.email in ~/.gitconfig.local, then run 'make ssh' again"
-        return 1
+    if [ ! -f "$SIGNING_KEY" ]; then
+        mkdir -p "$HOME/.ssh" \
+            && chmod 700 "$HOME/.ssh" \
+            && ssh-keygen -q -t ed25519 -N "" -C "$KEY_NAME commit signing" -f "$SIGNING_KEY"
+        print_result $? "Create commit-signing key $SIGNING_KEY"
     fi
 
-    git config --file "$HOME/.gitconfig.local" user.signingkey "$key" \
+    # ssh-keygen signs with the key file directly: no agent, no prompt.
+    git config --file "$HOME/.gitconfig.local" user.signingkey "$SIGNING_KEY" \
         && git config --file "$HOME/.gitconfig.local" gpg.format ssh \
-        && git config --file "$HOME/.gitconfig.local" gpg.ssh.program "$OP_SSH_SIGN" \
-        && mkdir -p "$(dirname "$allowedSigners")" \
-        && touch "$allowedSigners" \
-        && {
-            grep -qF "$key" "$allowedSigners" \
-                || printf "%s namespaces=\"git\" %s\n" "$email" "$key" >> "$allowedSigners"
-        }
+        && git config --file "$HOME/.gitconfig.local" gpg.ssh.program /usr/bin/ssh-keygen \
+        && git config --file "$HOME/.gitconfig.local" --unset-all gpg.program &> /dev/null
 
-    print_result $? "Sign commits with $PUBLIC_KEY_FILE through 1Password"
+    git config --file "$HOME/.gitconfig.local" user.signingkey &> /dev/null
+    print_result $? "Sign commits with $SIGNING_KEY"
+
+}
+
+github_signing_keys() {
+
+    local login=""
+
+    login="$("$GH" api user --jq .login 2> /dev/null)" \
+        && [ -n "$login" ] \
+        && "$GH" api "users/$login/ssh_signing_keys" --jq '.[].key' 2> /dev/null
+
+}
+
+register_signing_key() {
+
+    local key=""
+    local i=""
+
+    key="$(cut -d " " -f 2 "$SIGNING_KEY.pub")"
+
+    if [ ! -x "$GH" ] || ! "$GH" auth status &> /dev/null; then
+        print_warning "Sign in with 'gh auth login', then run 'make ssh' again to register the signing key"
+        return 0
+    fi
+
+    github_signing_keys | grep -qF "$key" && {
+        print_result 0 "$SIGNING_KEY is a signing key on GitHub"
+        return 0
+    }
+
+    # Added in the browser on purpose: gh's token keeps no right to add signing
+    # keys, so a stolen token can't make its own commits pass config-sync.
+    pbcopy < "$SIGNING_KEY.pub"
+    print_warning "The public signing key is on the clipboard. On GitHub, add it with Key type 'Signing Key' and the title '$KEY_NAME (machine)'"
+    open "https://github.com/settings/ssh/new"
+
+    for i in {1..120}; do
+        github_signing_keys | grep -qF "$key" && break
+        sleep 5
+    done
+
+    github_signing_keys | grep -qF "$key"
+    print_result $? "Register $SIGNING_KEY on GitHub as a signing key"
+
+}
+
+write_allowed_signers() {
+
+    # Every signing key on the GitHub account, so `git log --show-signature`
+    # recognises commits from the other Macs. Rerun 'make ssh' after adding a Mac.
+    local keys=""
+
+    keys="$(github_signing_keys)" || keys=""
+    [ -n "$keys" ] || keys="$(cut -d " " -f 1,2 "$SIGNING_KEY.pub")"
+
+    mkdir -p "$(dirname "$ALLOWED_SIGNERS")" \
+        && printf "%s\n" "$keys" | sed 's/^/* namespaces="git" /' > "$ALLOWED_SIGNERS"
+
+    print_result $? "Trust the GitHub account's signing keys in $ALLOWED_SIGNERS"
 
 }
 
@@ -170,7 +230,6 @@ github_has_key() {
 add_key_to_github() {
 
     local title="$KEY_NAME (1Password)"
-    local type=""
 
     if [ ! -x "$GH" ] || ! "$GH" auth status &> /dev/null; then
         copy_public_ssh_key_to_clipboard
@@ -178,16 +237,14 @@ add_key_to_github() {
         return 0
     fi
 
-    # Adding keys needs scopes that `gh auth login` doesn't request by default.
-    if ! "$GH" auth status 2>&1 | grep -q "admin:ssh_signing_key"; then
-        "$GH" auth refresh -h github.com -s admin:public_key -s admin:ssh_signing_key
+    # Adding keys needs a scope that `gh auth login` doesn't request by default.
+    if ! "$GH" auth status 2>&1 | grep -q "admin:public_key"; then
+        "$GH" auth refresh -h github.com -s admin:public_key
     fi
 
-    for type in authentication signing; do
-        github_has_key "$type" \
-            || "$GH" ssh-key add "$PUBLIC_KEY_FILE" --title "$title" --type "$type" &> /dev/null
-        print_result $? "Add $PUBLIC_KEY_FILE to GitHub as a $type key"
-    done
+    github_has_key authentication \
+        || "$GH" ssh-key add "$PUBLIC_KEY_FILE" --title "$title" --type authentication &> /dev/null
+    print_result $? "Add $PUBLIC_KEY_FILE to GitHub as an authentication key"
 
 }
 
@@ -200,8 +257,7 @@ open_github_ssh_page() {
 
     declare -r GITHUB_SSH_URL="https://github.com/settings/ssh/new"
 
-    # GitHub needs the key twice: once as an Authentication key, once as a Signing key.
-    print_warning "Add the copied key on GitHub twice: Key type 'Authentication Key', then again as 'Signing Key'"
+    print_warning "Add the copied key on GitHub with Key type 'Authentication Key'"
 
     if cmd_exists "open"; then
         open "$GITHUB_SSH_URL"
@@ -261,7 +317,6 @@ set_github_ssh_key() {
     check_1password_agent
     write_public_key
     add_ssh_configs
-    use_key_for_commit_signing
     add_key_to_github
     test_ssh_connection
 
@@ -289,6 +344,9 @@ main() {
     fi
 
     use_gh_for_https_credentials
+    use_machine_signing_key
+    register_signing_key
+    write_allowed_signers
 
     # - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 

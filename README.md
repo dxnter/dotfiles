@@ -34,7 +34,9 @@ make
 
 Existing files that would block a symlink are moved into `~/.dotfiles/backup/` rather than overwritten. To copy the current versions there before running anything, use `make backup`.
 
-After the restart, fill in `name` and `email` in `~/.gitconfig.local`, turn on 1Password's SSH agent (Settings → Developer → Use the SSH agent), then set up the SSH key for GitHub. The private key lives in 1Password and never touches disk; 1Password asks for approval when an app first uses it, and Settings → Developer sets how long that approval lasts. The script uses the SSH Key item titled after the Mac's local hostname, or creates one with the 1Password CLI. It writes the public key to `~/.ssh/<hostname>.pub`, pins `github.com` to that key, signs commits with it through `op-ssh-sign`, and adds it to GitHub as both an Authentication Key and a Signing Key. If `gh` isn't signed in, it copies the key and opens GitHub's new-key page instead.
+After the restart, fill in `name` and `email` in `~/.gitconfig.local`, turn on 1Password's SSH agent (Settings → Developer → Use the SSH agent), then set up the SSH key for GitHub. The private key lives in 1Password and never touches disk; 1Password asks for approval when an app first uses it, and Settings → Developer sets how long that approval lasts. The script uses the SSH Key item titled after the Mac's local hostname, or creates one with the 1Password CLI. It writes the public key to `~/.ssh/<hostname>.pub`, pins `github.com` to that key, and adds it to GitHub as an Authentication Key. If `gh` isn't signed in, it copies the key and opens GitHub's new-key page instead.
+
+Commits are signed by a second key that belongs to the Mac, `~/.ssh/<hostname>-signing`, which never prompts, so an agent working overnight or a launchd job still signs instead of turning signing off. GitHub knows it only as a Signing Key, so it can't log in or push. `make ssh` creates it, copies it to the clipboard and opens GitHub's new-key page: add it as a **Signing Key** titled `<hostname> (machine)`. It's added in the browser on purpose: `gh`'s token never gets the right to add signing keys, so a stolen token can't sign its way past `config-sync`. `make ssh` also trusts every signing key on the account in `~/.config/git/allowed_signers`, so `git log --show-signature` recognises the other Macs; rerun it after adding a Mac.
 
 ```bash
 make ssh
@@ -51,7 +53,7 @@ make ssh
 | `make unlink` | Remove those symlinks                                     |
 | `make prefs`  | Apply macOS preferences only                              |
 | `make backup` | Copy current dotfiles into `backup/`                      |
-| `make ssh`    | Set up a 1Password ed25519 key for GitHub and commit signing, and use `gh` for HTTPS credentials |
+| `make ssh`    | Set up a 1Password ed25519 key for GitHub, this Mac's commit-signing key, and `gh` for HTTPS credentials |
 | `make vscode` | Install each VS Code profile's extensions from `vscode/profiles/` and remove the rest |
 | `make dev-sync` | Schedule `dev-sync` (daily at 09:30 and at login); skipped on a work Mac |
 | `make config-sync` | Schedule `config-sync` (every 15 minutes and at login); skipped on a work Mac |
@@ -109,17 +111,17 @@ Store a value with `security add-generic-password -a "$USER" -s <service> -w '<v
 
 <h4 id="gitconfiglocal">`~/.gitconfig.local`</h4>
 
-Included after `~/.gitconfig`. Keep the Git identity and signing key here. `make ssh` fills in the signing settings so commits are signed by the 1Password key:
+Included after `~/.gitconfig`. Keep the Git identity and signing key here. `make ssh` fills in the signing settings so commits are signed by the Mac's own key:
 
 ```ini
 [user]
     name = John Doe
     email = jdoe@example.com
-    signingKey = ssh-ed25519 AAAA...
+    signingKey = /Users/jdoe/.ssh/<hostname>-signing
 [gpg]
     format = ssh
 [gpg "ssh"]
-    program = /Applications/1Password.app/Contents/MacOS/op-ssh-sign
+    program = /usr/bin/ssh-keygen
 ```
 
 <h4 id="dev-layout">`~/dev`</h4>
