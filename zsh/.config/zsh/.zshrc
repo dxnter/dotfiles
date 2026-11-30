@@ -30,6 +30,20 @@ ZSH_HIGHLIGHT_STYLES[comment]='fg=8'
 _delta_width() { (( COLUMNS >= 160 )) && export DELTA_FEATURES=+side-by-side || unset DELTA_FEATURES }
 autoload -Uz add-zsh-hook && add-zsh-hook precmd _delta_width
 
+# config-sync (bin/config-sync) updates dotfiles in the background. Say so once, at the next
+# prompt, when it changed something this shell already loaded or left a to-do.
+zmodload -F zsh/datetime p:EPOCHSECONDS
+typeset -g _config_sync_seen=$EPOCHSECONDS
+_config_sync_notice() {
+  local f=${XDG_CACHE_HOME:-$HOME/.cache}/config-sync/notice line
+  [[ -r $f ]] || return
+  local -a lines=("${(@f)$(<$f)}")
+  (( ${lines[1]:-0} > _config_sync_seen )) || return
+  _config_sync_seen=$EPOCHSECONDS
+  for line in ${lines[2,-1]}; do print -P -- "%F{8}config-sync: ${line//\%/%%}%f"; done
+}
+add-zsh-hook precmd _config_sync_notice
+
 # History (set after oh-my-zsh, which resets HISTFILE)
 export HISTFILE="${ZDOTDIR}/.zsh_history"
 HISTSIZE=100000

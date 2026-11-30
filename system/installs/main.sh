@@ -14,6 +14,7 @@ print_info "• Installs"
 ./../create_symlinks.sh
 ./mise.sh
 ./dev_sync.sh
+./config_sync.sh
 ./cleanup.sh
 
 print_success "macOS installs complete"

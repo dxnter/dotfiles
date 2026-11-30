@@ -10,6 +10,8 @@
 #     exists only here; otherwise it is reported.
 #   - Nothing else is changed, and nothing is fetched or pulled, so a
 #     background run never prompts for an SSH key.
+#   - The repositories tagged `live-config` are listed, with their paths, in
+#     ~/.cache/dev-sync/live-config for config-sync, which keeps them pulled.
 #
 # Each Mac runs it for itself (launchd, daily and at login; see
 # system/installs/dev_sync.sh), so the other Mac being asleep never matters.
@@ -92,6 +94,7 @@ if [[ -z $listing ]]; then
 fi
 
 typeset -A active archived known
+typeset -a live
 typeset name is_archived is_fork topics lname dest out d slug here partial target
 for line in "${(@f)listing}"; do
   IFS=$'\t' read -r name is_archived is_fork topics <<<"$line"
@@ -101,8 +104,15 @@ for line in "${(@f)listing}"; do
     archived[$lname]=$name
   elif [[ $is_fork == false && ",$topics," != *",no-sync,"* ]]; then
     active[$lname]="$name"$'\t'"$(dest_for "$name" "$topics")"
+    [[ ",$topics," == *",live-config,"* ]] && live+=("${active[$lname]}")
   fi
 done
+
+if (( ! DRY )); then
+  : >| "$STATE/live-config.new"
+  (( $#live )) && print -rl -- $live >> "$STATE/live-config.new"
+  mv "$STATE/live-config.new" "$STATE/live-config"
+fi
 
 # ---------------------------------------------------------------------------
 # Every active repository: checked out where it belongs and registered in T3.

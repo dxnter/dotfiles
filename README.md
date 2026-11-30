@@ -54,6 +54,7 @@ make ssh
 | `make ssh`    | Set up a 1Password ed25519 key for GitHub and commit signing, and use `gh` for HTTPS credentials |
 | `make vscode` | Install each VS Code profile's extensions from `vscode/profiles/` and remove the rest |
 | `make dev-sync` | Schedule `dev-sync` (daily at 09:30 and at login); skipped on a work Mac |
+| `make config-sync` | Schedule `config-sync` (every 15 minutes and at login); skipped on a work Mac |
 
 <h2 id="software">💾 Software</h2>
 
@@ -136,6 +137,12 @@ Repositories in all three use `~/.gitconfig.personal`, included after `~/.gitcon
 Every personal Mac holds the same repositories. [`bin/dev-sync`](bin/dev-sync) clones each repository you own on GitHub that isn't archived, isn't a fork and doesn't carry the topic `no-sync`, and registers it as a T3 Code project. A repository with the topic `venture` goes in `~/dev/ventures`, agent-config in `~/.agents`, dotfiles in `~/.dotfiles`, and the rest in `~/dev/personal`. When a repository is archived, its checkout goes to the Trash once nothing in it exists only on this Mac: no uncommitted, stashed or unpushed work and no ignored file a build can't remake. Otherwise dev-sync reports it and leaves it. It never fetches, pulls or touches anything else, and it refuses to run on a work Mac.
 
 launchd runs it daily and at login, and catches up when a Mac wakes, so each Mac converges on its own whether or not the other is on. Its problems (a failed clone, a folder in the way, an archived checkout with local work, no run in three days) appear under `dev-status` in the first shell of the day. Run `dev-sync --dry-run` to see what a run would change.
+
+dev-sync never pulls, because a project checkout may hold work in progress. The repositories this Mac runs on are different: dotfiles is linked into `$HOME`, agent-config's skills into each agent, and personal-os is what assistants read, so a change pushed from the other Mac should apply here on its own. Tag such a repository `live-config` on GitHub, and [`bin/config-sync`](bin/config-sync) keeps it at GitHub's `main`. launchd runs it every 15 minutes and at login, and catches up when a Mac wakes.
+
+It fetches over HTTPS through `gh`, so it never asks 1Password for the SSH key, and it only fast-forwards: the checkout must be on `main` with nothing uncommitted or untracked, and every new commit must be signed by one of the SSH signing keys on your GitHub account. Anything else (an unsigned commit, local changes, another branch, history that has diverged) is left alone and reported under `dev-status`. After a pull it relinks added files, rebuilds bat's theme cache, reloads Ghostty's config and runs agent-config's `install.sh` as needed. Changes that install software or change system settings are not applied: a changed `Brewfile`, mise config, macOS preferences or VS Code extension list becomes a to-do (`run make brew`) that the next prompt and `dev-status` show, and the matching make target clears it. When a change touches zsh, open shells say once to run `exec zsh`.
+
+Run `config-sync --dry-run` to see what a run would do, and `config-sync --undo dotfiles` to step back to the commit before the last sync; it stays there until a newer commit reaches GitHub.
 
 <h2 id="adding-dotfiles">⏫ Adding Dotfiles</h2>
 

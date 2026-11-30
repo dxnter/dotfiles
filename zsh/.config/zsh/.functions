@@ -92,6 +92,15 @@ function dev-status() {
   else
     print "Every repo in ~/dev is committed and pushed."
   fi
+  # config-sync's to-dos and what it couldn't apply, and whether it still runs.
+  local csync=${XDG_CACHE_HOME:-$HOME/.cache}/config-sync
+  if [[ -e $HOME/Library/LaunchAgents/local.dotfiles.config-sync.plist ]]; then
+    [[ -s $csync/todo ]] && print -- "config-sync to-do:" && cut -f2- $csync/todo | sed 's/^/  /'
+    [[ -n $(<$csync/problems 2>/dev/null) ]] && print -- "config-sync:" && sed 's/^/  /' $csync/problems
+    local clast=$(<$csync/last-run 2>/dev/null)
+    (( $(date +%s) - ${clast:-0} > 3 * 86400 )) &&
+      print "config-sync: hasn't finished a run in over 3 days; see $csync/launchd.log"
+  fi
   # What dev-sync (bin/dev-sync, run by launchd) couldn't fix, and whether it still runs.
   local sync=${XDG_CACHE_HOME:-$HOME/.cache}/dev-sync
   if [[ -e $HOME/Library/LaunchAgents/local.dotfiles.dev-sync.plist ]]; then

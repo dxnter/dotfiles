@@ -1,0 +1,267 @@
+#!/bin/zsh
+# config-sync: keep the repositories this Mac runs on at the commit GitHub has.
+#
+# Those are the repositories tagged `live-config` on GitHub (dotfiles,
+# agent-config, personal-os), at the paths dev-sync records for them. Their
+# checkouts are live: stow links dotfiles into $HOME and install.sh links
+# agent-config's skills, so an edit pushed from the other Mac should land here
+# without anyone remembering to pull.
+#
+# Each run, for each of those checkouts:
+#   - fetches main over HTTPS through gh's credential helper, so a background
+#     run never asks 1Password for the SSH key
+#   - fast-forwards only when the checkout is on main with nothing uncommitted
+#     or untracked, and every new commit is signed by an SSH signing key on
+#     the GitHub account. It never merges, rebases or resets.
+#   - redoes what a pull alone doesn't: links for added files, bat's theme
+#     cache, Ghostty's config, agent-config's install.sh
+#   - leaves Homebrew, mise, macOS preferences and VS Code extensions to you,
+#     because they install software or change system settings: their make
+#     target goes on a to-do list that new prompts and dev-status show
+#
+# launchd runs it every 15 minutes and at login (system/installs/config_sync.sh),
+# and runs a missed interval when the Mac wakes. Problems go to
+# ~/.cache/config-sync/problems, which dev-status prints.
+#
+#   config-sync              one run
+#   config-sync --dry-run    say what a run would do; change nothing
+#   config-sync --undo NAME  move NAME back to the commit before its last sync,
+#                            and keep it there until a newer commit arrives
+#   config-sync --done KEY   clear a to-do (brew, mise, prefs, vscode, jobs);
+#                            the matching make targets do this themselves
+#
+# CONFIG_SYNC_REMOTE replaces https://github.com/dxnter as the place to fetch
+# from; tests point it at local repositories.
+emulate -L zsh
+setopt pipefail
+
+OWNER="dxnter"
+REMOTE="${CONFIG_SYNC_REMOTE:-https://github.com/$OWNER}"
+BRANCH="main"
+STATE="${XDG_CACHE_HOME:-$HOME/.cache}/config-sync"
+LIST="${XDG_CACHE_HOME:-$HOME/.cache}/dev-sync/live-config"
+SIGNERS="$STATE/allowed_signers"
+
+export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+export GIT_TERMINAL_PROMPT=0
+
+usage() { print -u2 "usage: config-sync [--dry-run | --undo NAME | --done KEY]" }
+
+DRY=0 MODE=run ARG=""
+case ${1:-} in
+  "") ;;
+  --dry-run) DRY=1 ;;
+  --undo|--done) MODE=${1#--}; ARG=${2:-}; [[ -n $ARG ]] || { usage; exit 2 } ;;
+  *) usage; exit 2 ;;
+esac
+
+mkdir -p "$STATE"
+
+# One run at a time. --undo and --done wait briefly for a run to finish.
+lock="$STATE/lock"
+take_lock() {
+  local tries=${1:-0}
+  until mkdir "$lock" 2>/dev/null; do
+    # A lock older than an hour belongs to a run that died.
+    if [[ -n $(find "$lock" -maxdepth 0 -mmin +60 2>/dev/null) ]]; then
+      rmdir "$lock" 2>/dev/null; continue
+    fi
+    (( tries-- > 0 )) || return 1
+    sleep 1
+  done
+  trap 'rmdir "$lock" 2>/dev/null' EXIT
+}
+
+tilde() { print -r -- "${1/#$HOME/~}" }
+commits() { (( $1 == 1 )) && print "1 new commit" || print "$1 new commits" }
+short() { git -C "$1" rev-parse --short "$2" }
+
+# To-dos: one "key<TAB>message" line each, newest wins.
+todo() { # key message
+  (( DRY )) && { print "would add to-do: $2"; return }
+  local f="$STATE/todo"
+  { [[ -r $f ]] && grep -v "^$1"$'\t' "$f"; print -r -- "$1"$'\t'"$2" } >| "$f.new"
+  mv "$f.new" "$f"
+  notices+=("$2")
+}
+
+if [[ $MODE == done ]]; then
+  take_lock 30 || { print -u2 "config-sync: a run is in progress; try again"; exit 1 }
+  f="$STATE/todo"
+  if [[ -r $f ]]; then
+    grep -v "^$ARG"$'\t' "$f" >| "$f.new"
+    mv "$f.new" "$f"
+  fi
+  exit 0
+fi
+
+# Like dev-sync, this is for personal Macs only.
+if [[ ",${MISE_ENV:-}," == *",work,"* ]] || grep -qsE 'MISE_ENV=.*work' "$HOME/.zshenv.local"; then
+  print -u2 "config-sync: this is a work Mac; doing nothing."
+  exit 0
+fi
+
+typeset -A dests
+typeset line
+if [[ -r $LIST ]]; then
+  for line in "${(@f)$(<$LIST)}"; do
+    [[ -n $line ]] && dests[${line%%$'\t'*}]=${line#*$'\t'}
+  done
+fi
+
+if [[ $MODE == undo ]]; then
+  take_lock 30 || { print -u2 "config-sync: a run is in progress; try again"; exit 1 }
+  d=${dests[$ARG]:-}
+  [[ -n $d ]] || { print -u2 "config-sync: $ARG isn't a live-config repository on this Mac"; exit 1 }
+  entry=$(grep $'\t'"$ARG"$'\t' "$STATE/applied" 2>/dev/null | tail -1)
+  [[ -n $entry ]] || { print -u2 "config-sync: no sync of $ARG to undo"; exit 1 }
+  IFS=$'\t' read -r _ _ old new <<<"$entry"
+  if [[ $(git -C "$d" rev-parse HEAD) != "$new" ]]; then
+    print -u2 "config-sync: $(tilde "$d") has moved since that sync; leaving it alone"; exit 1
+  fi
+  if [[ -n $(git -C "$d" status --porcelain) ]]; then
+    print -u2 "config-sync: $(tilde "$d") has uncommitted changes; leaving it alone"; exit 1
+  fi
+  git -C "$d" reset --quiet --keep "$old" || exit 1
+  print -r -- "$new" >| "$STATE/hold-$ARG"
+  print "config-sync: $ARG is back at $(short "$d" "$old"); it stays there until a commit newer than $(short "$d" "$new") reaches GitHub"
+  exit 0
+fi
+
+take_lock || exit 0
+
+typeset -a problems notices
+problem() { problems+=("$1") }
+finish() {
+  if (( DRY )); then
+    (( $#problems )) && print -rl -- "problems:" "  "${^problems}
+    exit 0
+  fi
+  : >| "$STATE/problems.new"
+  (( $#problems )) && print -rl -- $problems >> "$STATE/problems.new"
+  mv "$STATE/problems.new" "$STATE/problems"
+  # Prompts show a notice once when it is newer than the shell (see .zshrc).
+  (( $#notices )) && print -rl -- "$(date +%s)" $notices >| "$STATE/notice"
+  date +%s >| "$STATE/last-run"
+  exit 0
+}
+
+if (( ! ${#dests} )); then
+  problem "no live-config repositories listed yet; dev-sync writes $(tilde "$LIST") on its next run"
+  finish
+fi
+
+# The keys allowed to sign what gets applied: the SSH signing keys on the
+# GitHub account, refreshed daily. gh's token can't add signing keys, so a
+# stolen token can push commits but can't make them pass this check.
+if [[ ! -s $SIGNERS || -n $(find "$SIGNERS" -mtime +0 2>/dev/null) ]]; then
+  if keys=$(gh api "users/$OWNER/ssh_signing_keys" --jq '.[] | "* namespaces=\"git\" \(.key)"' 2>/dev/null) && [[ -n $keys ]]; then
+    # A dry run checks against the keys it just read but keeps no copy.
+    (( DRY )) && SIGNERS=$(mktemp) && trap 'rm -f "$SIGNERS"; rmdir "$lock" 2>/dev/null' EXIT
+    print -r -- "$keys" >| "$SIGNERS"
+  elif [[ ! -s $SIGNERS ]]; then
+    problem "couldn't read the signing keys on GitHub; applied nothing"
+    finish
+  fi
+fi
+
+signed() { # dir commit
+  git -C "$1" -c gpg.ssh.program=ssh-keygen -c gpg.ssh.allowedSignersFile="$SIGNERS" \
+    verify-commit "$2" &>/dev/null
+}
+
+# What a pull alone doesn't do. Changed paths are "status<TAB>path" lines.
+after_dotfiles() { # dir old new
+  local d=$1 changed pkg reload=0
+  changed=$(git -C "$d" diff --name-status --no-renames "$2" "$3")
+  local -a pkgs=(${(f)"$(<$d/symlink_dirs)"})
+  # stow links file by file, so an added file needs its link.
+  local links=0
+  [[ $changed == *$'\t'symlink_dirs* ]] && links=1
+  local line st file
+  for line in ${(f)changed}; do
+    st=${line%%$'\t'*} file=${line#*$'\t'}
+    [[ $st == [AD] ]] && (( ${pkgs[(Ie)${file%%/*}]} )) && links=1
+  done
+  if (( links )); then
+    if (( DRY )); then print "would relink packages"
+    elif ! out=$(cd "$d" && DOTFILES_DIR="$d" XDG_CONFIG_HOME="$HOME/.config" ./system/create_symlinks.sh 2>&1); then
+      problem "dotfiles: relinking failed: ${out##*$'\n'}"
+    fi
+  elif [[ $changed == *$'\t'bat/* ]]; then
+    (( DRY )) && print "would rebuild bat's theme cache" || bat cache --build &>/dev/null
+  fi
+  if [[ $changed == *$'\t'ghostty/* ]]; then
+    (( DRY )) && print "would reload Ghostty's config" || pkill -USR2 -x ghostty
+  fi
+  [[ $changed == *$'\t'zsh/* ]] && reload=1
+  [[ $changed == *$'\t'(Brewfile|Casks/)* ]] && todo brew "Brewfile changed: run make brew"
+  [[ $changed == *$'\t'mise/* ]] && todo mise "mise config changed: run make mise"
+  [[ $changed == *$'\t'system/preferences/* ]] && todo prefs "macOS preferences changed: run make prefs"
+  [[ $changed == *$'\t'vscode/profiles/* ]] && todo vscode "VS Code extension lists changed: run make vscode"
+  [[ $changed == *$'\t'system/installs/(dev|config)_sync.sh* ]] && todo jobs "sync jobs changed: run make dev-sync config-sync"
+  (( reload && ! DRY )) && notices+=("dotfiles updated to $(short "$d" "$3"): run exec zsh in open shells to load it")
+}
+
+after_agent-config() { # dir old new
+  (( DRY )) && { print "would run install.sh"; return }
+  local out
+  out=$("$1/install.sh" 2>&1) || problem "agent-config: install.sh failed: ${out##*$'\n'}"
+}
+
+typeset name d url here out head remote branch c n
+typeset -a unsigned
+for name in ${(ko)dests}; do
+  d=${dests[$name]}
+  here=$(tilde "$d")
+  [[ -d $d/.git ]] || { problem "$name: $here isn't a git checkout"; continue }
+  url="$REMOTE/$name.git"
+  # An explicit refspec keeps origin/main current, so git status and dev-status agree.
+  if ! out=$(git -C "$d" fetch --quiet --no-tags "$url" "+refs/heads/${BRANCH}:refs/remotes/origin/$BRANCH" 2>&1); then
+    problem "$name: fetch failed: ${out%%$'\n'*}"
+    continue
+  fi
+  head=$(git -C "$d" rev-parse HEAD)
+  remote=$(git -C "$d" rev-parse "refs/remotes/origin/$BRANCH")
+  [[ $head == "$remote" ]] && continue
+  # Held by --undo until something newer arrives.
+  if [[ -r $STATE/hold-$name ]]; then
+    [[ $(<$STATE/hold-$name) == "$remote" ]] && continue
+    (( DRY )) || rm -f "$STATE/hold-$name"
+  fi
+  # Ahead of GitHub: unpushed work, which dev-status already reports.
+  git -C "$d" merge-base --is-ancestor "$remote" "$head" && continue
+  if ! git -C "$d" merge-base --is-ancestor "$head" "$remote"; then
+    problem "$name: $here and GitHub both have commits the other lacks; pull or rebase it yourself"
+    continue
+  fi
+  n=$(git -C "$d" rev-list --count "$head..$remote")
+  branch=$(git -C "$d" symbolic-ref --quiet --short HEAD)
+  if [[ $branch != "$BRANCH" ]]; then
+    problem "$name: GitHub has $(commits $n), but $here is on ${branch:-a detached HEAD}; switch to $BRANCH to get them"
+    continue
+  fi
+  if [[ -n $(git -C "$d" status --porcelain) ]]; then
+    problem "$name: GitHub has $(commits $n), but $here has uncommitted or untracked files; commit or stash them and the next run catches up"
+    continue
+  fi
+  unsigned=()
+  for c in ${(f)"$(git -C "$d" rev-list "$head..$remote")"}; do
+    signed "$d" "$c" || unsigned+=$(short "$d" "$c")
+  done
+  if (( $#unsigned )); then
+    problem "$name: ${#unsigned} of $(commits $n) not signed by a key on GitHub (${(j:, :)unsigned}); check them, then run git -C $here pull --ff-only"
+    continue
+  fi
+  if (( DRY )); then
+    print "would fast-forward $name: $(short "$d" "$head")..$(short "$d" "$remote"), $(commits $n)"
+  elif ! out=$(git -C "$d" merge --ff-only --quiet "$remote" 2>&1); then
+    problem "$name: fast-forward failed: ${out%%$'\n'*}"
+    continue
+  else
+    print -r -- "$(date +%s)"$'\t'"$name"$'\t'"$head"$'\t'"$remote" >> "$STATE/applied"
+  fi
+  (( $+functions[after_$name] )) && after_$name "$d" "$head" "$remote"
+done
+
+finish
