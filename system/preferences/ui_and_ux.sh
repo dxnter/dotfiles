@@ -16,9 +16,9 @@ execute "defaults write com.apple.CrashReporter UseUNC -bool true" \
 execute "defaults write com.apple.screencapture disable-shadow -bool true" \
     "Disable shadow in screenshots"
 
-execute "mkdir -p '$HOME/Documents/screenshots' && \
-         defaults write com.apple.screencapture location -string '$HOME/Documents/screenshots'" \
-    "Save screenshots to Documents/screenshots"
+execute "mkdir -p '$HOME/Documents/50-59 📸 Media/57 🖼️ Images/57.01 📸 Screenshots' && \
+         defaults write com.apple.screencapture location -string '$HOME/Documents/50-59 📸 Media/57 🖼️ Images/57.01 📸 Screenshots'" \
+    "Save screenshots to the iCloud Screenshots folder (57.01)"
 
 execute "defaults write com.apple.TimeMachine DoNotOfferNewDisksForBackup -bool true" \
     "Disable Time Machine new disk creation warnings"

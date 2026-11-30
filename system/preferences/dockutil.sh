@@ -51,8 +51,8 @@ main() {
         "Downloads"
 
     # ui_and_ux.sh points screencapture here and creates the folder.
-    mkdir -p "$HOME/Documents/screenshots"
-    execute "\"$dockutil\" --no-restart --add \"$HOME/Documents/screenshots\" --label Screenshots --view fan --display stack --sort dateadded" \
+    mkdir -p "$HOME/Documents/50-59 📸 Media/57 🖼️ Images/57.01 📸 Screenshots"
+    execute "\"$dockutil\" --no-restart --add \"$HOME/Documents/50-59 📸 Media/57 🖼️ Images/57.01 📸 Screenshots\" --label Screenshots --view fan --display stack --sort dateadded" \
         "Screenshots"
 
     execute "killall Dock" \
