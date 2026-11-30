@@ -51,6 +51,10 @@ export FZF_DEFAULT_OPTS="--height=60% --layout=reverse --border=rounded --info=i
 --color=info:#6e6f70,prompt:#be95ff,pointer:#ee5396,marker:#25be6a,spinner:#33b1ff \
 --color=header:#6e6f70,border:#484848,label:#be95ff,query:#f2f4f8"
 
+# Man pages through bat, in Carbonfox
+export MANPAGER="sh -c 'col -bx | bat -l man -p'"
+export MANROFFOPT="-c"
+
 # 1Password CLI: use desktop app integration without reading the app's settings file.
 # macOS blocks apps without Full Disk Access (e.g. T3 Code) from that file, so op
 # would otherwise report "No accounts configured".
