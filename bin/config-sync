@@ -19,6 +19,8 @@
 #     because they install software or change system settings: their make
 #     target goes on a to-do list that new prompts and dev-status show
 #
+# On a work Mac (MISE_ENV=work) it keeps ~/.dotfiles and ~/.agents only.
+#
 # launchd runs it every 15 minutes and at login (system/installs/config_sync.sh),
 # and runs a missed interval when the Mac wakes. Problems go to
 # ~/.cache/config-sync/problems, which dev-status prints.
@@ -95,15 +97,14 @@ if [[ $MODE == done ]]; then
   exit 0
 fi
 
-# Like dev-sync, this is for personal Macs only.
-if [[ ",${MISE_ENV:-}," == *",work,"* ]] || grep -qsE 'MISE_ENV=.*work' "$HOME/.zshenv.local"; then
-  print -u2 "config-sync: this is a work Mac; doing nothing."
-  exit 0
-fi
-
 typeset -A dests
 typeset line
-if [[ -r $LIST ]]; then
+# A work Mac runs no dev-sync and holds no personal repositories: it keeps only
+# the configuration it shares with the personal Macs, at their fixed paths.
+if [[ ",${MISE_ENV:-}," == *",work,"* ]] || grep -qsE 'MISE_ENV=.*work' "$HOME/.zshenv.local"; then
+  [[ -d $HOME/.dotfiles/.git ]] && dests[dotfiles]=$HOME/.dotfiles
+  [[ -d $HOME/.agents/.git ]] && dests[agent-config]=$HOME/.agents
+elif [[ -r $LIST ]]; then
   for line in "${(@f)$(<$LIST)}"; do
     [[ -n $line ]] && dests[${line%%$'\t'*}]=${line#*$'\t'}
   done
@@ -152,13 +153,22 @@ if (( ! ${#dests} )); then
 fi
 
 # The keys allowed to sign what gets applied: the SSH signing keys on the
-# GitHub account, refreshed daily. gh's token can't add signing keys, so a
-# stolen token can push commits but can't make them pass this check.
+# GitHub account, read daily and again when a commit fails the check (a Mac's
+# key may be minutes old). gh's token can't add signing keys, so a stolen token
+# can push commits but can't make them pass this check.
+read_signers() {
+  local keys
+  keys=$(gh api "users/$OWNER/ssh_signing_keys" --jq '.[] | "* namespaces=\"git\" \(.key)"' 2>/dev/null) && [[ -n $keys ]] || return 1
+  # A dry run checks against the keys it just read but keeps no copy.
+  if (( DRY )) && [[ $SIGNERS == "$STATE/allowed_signers" ]]; then
+    SIGNERS=$(mktemp) && trap 'rm -f "$SIGNERS"; rmdir "$lock" 2>/dev/null' EXIT
+  fi
+  print -r -- "$keys" >| "$SIGNERS"
+}
+signers_fresh=0
 if [[ ! -s $SIGNERS || -n $(find "$SIGNERS" -mtime +0 2>/dev/null) ]]; then
-  if keys=$(gh api "users/$OWNER/ssh_signing_keys" --jq '.[] | "* namespaces=\"git\" \(.key)"' 2>/dev/null) && [[ -n $keys ]]; then
-    # A dry run checks against the keys it just read but keeps no copy.
-    (( DRY )) && SIGNERS=$(mktemp) && trap 'rm -f "$SIGNERS"; rmdir "$lock" 2>/dev/null' EXIT
-    print -r -- "$keys" >| "$SIGNERS"
+  if read_signers; then
+    signers_fresh=1
   elif [[ ! -s $SIGNERS ]]; then
     problem "couldn't read the signing keys on GitHub; applied nothing"
     finish
@@ -249,6 +259,12 @@ for name in ${(ko)dests}; do
   for c in ${(f)"$(git -C "$d" rev-list "$head..$remote")"}; do
     signed "$d" "$c" || unsigned+=$(short "$d" "$c")
   done
+  if (( $#unsigned && ! signers_fresh )) && read_signers; then
+    signers_fresh=1 unsigned=()
+    for c in ${(f)"$(git -C "$d" rev-list "$head..$remote")"}; do
+      signed "$d" "$c" || unsigned+=$(short "$d" "$c")
+    done
+  fi
   if (( $#unsigned )); then
     problem "$name: ${#unsigned} of $(commits $n) not signed by a key on GitHub (${(j:, :)unsigned}); check them, then run git -C $here pull --ff-only"
     continue

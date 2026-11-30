@@ -18,12 +18,6 @@ main() {
 
     print_info "• config-sync"
 
-    # Like dev-sync, for personal Macs only.
-    if is_work_mac; then
-        print_success "Skipped config-sync on a work Mac"
-        return 0
-    fi
-
     mkdir -p "$(dirname "$PLIST")" "$LOG_DIR"
 
     cat >"$PLIST" <<EOF
