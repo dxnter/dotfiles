@@ -13,9 +13,10 @@ command_timeout = 5000
 # (~/Downloads after login), which prints a "Scanning current directory timed out" warning.
 scan_timeout = 100
 
-# Two lines: context on the left and languages pushed right by $fill, then a line of its own
-# for typing. A narrow window wraps line 1 but never the command, and resizing doesn't
-# leave a stale copy of the prompt behind. ❯ turns red, and the exit code shows, after a failure.
+# Two lines: context, then languages, then a line of its own for typing. ❯ turns red, and the
+# exit code shows, after a failure. No $fill pushing the languages right: it padded line 1 to
+# the window's full width, so narrowing the window rewrapped that line and zsh's redraw left
+# a stale copy of the prompt behind at every step.
 format = """
 $username\
 $hostname\
@@ -25,7 +26,6 @@ $git_commit\
 $git_state\
 $git_status\
 $package\
-$fill\
 $nodejs\
 $bun\
 $php\
@@ -60,9 +60,6 @@ blue = "#78a9ff"
 cyan = "#33b1ff"
 purple = "#be95ff"
 pink = "#ff7eb6"
-
-[fill]
-symbol = " "
 
 [character]
 success_symbol = "[❯](purple)"
