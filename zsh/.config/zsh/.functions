@@ -32,27 +32,18 @@ function tinker()
 
 # List repos under ~/dev with work that exists only on this machine:
 # uncommitted changes, unpushed commits or branches, no remote, or not in git.
-# Repos may sit directly in ~/dev or one level down in a group folder such as
-# ~/dev/personal or ~/dev/oss. --fetch also checks for commits pushed from
+# Repos may sit directly in ~/dev or in group folders at any depth, such as
+# ~/dev/personal or ~/dev/work/apps. --fetch also checks for commits pushed from
 # another machine; --sync prints only what config-sync and dev-sync report.
 function dev-status() {
-  local fetch=0 sync=0 arg root d g out="" n=0
+  local fetch=0 sync=0 arg root d out="" n=0
   local -a targets reply
   for arg in "$@"; do
     case $arg in --fetch) fetch=1 ;; --sync) sync=1 ;; esac
   done
   if (( ! sync )); then
     root=${DEV_STATUS_ROOT:-$HOME/dev}
-    for g in $root/*(N/); do
-      # A folder with no files at all, such as an empty ~/dev/oss, holds no work.
-      # find stops at the first file; a **/* glob would walk every node_modules first.
-      [[ -z $(find $g -type f -print -quit 2>/dev/null) ]] && continue
-      if [[ -e $g/.git ]] || [[ -z $(print -l $g/*/.git(N)) ]]; then
-        targets+=$g
-      else
-        targets+=($g/*(N/))
-      fi
-    done
+    _dev_status_targets $root
     for d in $targets; do
       _dev_status_check $d $(( fetch ? 2 : 1 ))
       if (( ${#reply} )); then
@@ -84,6 +75,30 @@ function dev-status() {
       print "dev-sync: hasn't finished a run in over 3 days; see $dsync/launchd.log"
   fi
   return 0
+}
+
+# Appends to targets each folder under $1 to check: every repo, and every folder
+# outside git that holds files but no repo. A folder that holds repos, such as
+# ~/dev/personal or ~/dev/work/apps, only groups them and is searched in turn.
+function _dev_status_targets() {
+  local g
+  for g in $1/*(N/); do
+    if [[ -e $g/.git ]]; then
+      targets+=$g
+    elif _dev_status_has_repo $g; then
+      _dev_status_targets $g
+    # find stops at the first file; a **/* glob would walk every node_modules first.
+    elif [[ -n $(find $g -type f -print -quit 2>/dev/null) ]]; then
+      targets+=$g
+    fi
+  done
+}
+
+# Whether a repo sits anywhere in $1, skipping dependency trees.
+# The glob answers for a folder of repos without find walking the first repo's tree.
+function _dev_status_has_repo() {
+  [[ -n $(print -l $1/*/.git(N)) ]] ||
+    [[ -n $(find $1 -maxdepth 4 \( -name node_modules -o -name vendor \) -prune -o -name .git -print -quit 2>/dev/null) ]]
 }
 
 # Sets reply to what one checkout under ~/dev holds that no remote has.
@@ -129,18 +144,20 @@ function _dev_status_check() {
 # shows uncommitted (!), unpushed (⇡) and behind (⇣) for the current repo.
 typeset -gA _dev_status_seen
 function _dev_status_here() {
-  local root=${DEV_STATUS_ROOT:-$HOME/dev} rel g d
+  local root=${DEV_STATUS_ROOT:-$HOME/dev} d part loose=0
   local -a reply
   [[ $PWD == $root/* ]] || return
-  rel=${PWD#$root/}
-  g=$root/${rel%%/*}
-  # Same layout rule as dev-status: a group folder holds repos one level down.
-  if [[ -e $g/.git ]] || [[ -z $(print -l $g/*/.git(N)) ]]; then
-    d=$g
+  if d=$(git rev-parse --show-toplevel 2>/dev/null) && [[ $d == $root/* ]]; then
+    :
   else
-    [[ $rel == */* ]] || return
-    rel=${rel#*/}
-    d=$g/${rel%%/*}
+    # Outside git: the loose folder is the first one on the way down from ~/dev
+    # that holds no repo. Folders that only group repos say nothing.
+    d=$root
+    for part in ${(s:/:)${PWD#$root/}}; do
+      d+=/$part
+      _dev_status_has_repo $d || { loose=1; break }
+    done
+    (( loose )) && [[ -n $(find $d -type f -print -quit 2>/dev/null) ]] || return
   fi
   (( ${+_dev_status_seen[$d]} )) && return
   _dev_status_seen[$d]=1
