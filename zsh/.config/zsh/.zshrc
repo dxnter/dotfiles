@@ -74,3 +74,11 @@ fi
 
 # Starship comes from mise, so initialise it after mise is active
 (( $+commands[starship] )) && eval "$(starship init zsh)"
+
+# The blank line between commands that starship's add_newline would print, except above the
+# first prompt and after clear, where it only pushed the prompt down from the window's top.
+typeset -gi _prompt_spaced=0
+_prompt_space() { (( _prompt_spaced )) && print; _prompt_spaced=1 }
+_prompt_clear() { [[ $2 == (clear|reset)(| *) ]] && _prompt_spaced=0 }
+add-zsh-hook precmd _prompt_space
+add-zsh-hook preexec _prompt_clear

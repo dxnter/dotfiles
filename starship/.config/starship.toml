@@ -3,8 +3,9 @@
 # Get editor completions based on the config schema
 "$schema" = "https://starship.rs/config-schema.json"
 
-# A blank line between commands, so each prompt starts a visible block.
-add_newline = true
+# A blank line between commands, so each prompt starts a visible block. zsh prints it
+# (.zshrc) instead, so the first prompt in a window or after clear sits at the top.
+add_newline = false
 
 command_timeout = 5000
 
