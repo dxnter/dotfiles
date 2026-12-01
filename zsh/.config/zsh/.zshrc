@@ -59,7 +59,8 @@ setopt SHARE_HISTORY HIST_IGNORE_ALL_DUPS HIST_IGNORE_SPACE HIST_REDUCE_BLANKS
 [[ "${ZDOTDIR}" != "${HOME}" && -f "${HOME}/.zshrc" ]] && source "${HOME}/.zshrc"
 
 # Herd's nvm takes ~1 s to load, and mise already provides Node (switching on .nvmrc too).
-# Load nvm only when it's called. Keep `source nvm.sh` lines out of ~/.zshrc for this to help.
+# Load nvm only when it's called. Keep `source nvm.sh` lines out of ~/.zshrc for this to help, and
+# Herd's shell/zshrc.zsh too: its cd hook calls nvm functions, which loads nvm or fails without it.
 if [[ -s "${NVM_DIR}/nvm.sh" ]] && (( ! $+functions[nvm] )); then
   nvm() { unfunction nvm; source "${NVM_DIR}/nvm.sh"; nvm "$@" }
 fi
