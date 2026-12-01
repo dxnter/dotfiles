@@ -2,10 +2,24 @@ source "${ZDOTDIR}/.aliases"
 source "${ZDOTDIR}/.functions"
 [[ -f "${HOME}/.zshrc.local" ]] && source "${HOME}/.zshrc.local"
 
-# Once a day, the first shell flags repos whose work exists only on this machine
+# Once a day, the first shell flags repos whose work exists only on this machine.
+# dev-status runs in the background so the prompt appears at once; its line prints at the
+# first prompt after it finishes.
 () {
+  [[ -t 1 ]] || return  # a shell without a terminal, such as an agent's, would spend the day's run
   local stamp=${XDG_CACHE_HOME:-$HOME/.cache}/dev-status-day
   [[ -r $stamp && $(<$stamp) == $(date +%F) ]] && return
   mkdir -p ${stamp:h} && print -r -- $(date +%F) >| $stamp
-  dev-status --quiet
+  rm -f ${stamp:h}/dev-status-notice.*(N)  # left by a shell that closed before its next prompt
+  typeset -g _dev_status_out=${stamp:h}/dev-status-notice.$$
+  ( dev-status --quiet >| $_dev_status_out.tmp 2>/dev/null; mv -f $_dev_status_out.tmp $_dev_status_out ) &!
+  _dev_status_notice() {
+    [[ -e $_dev_status_out ]] || return
+    [[ -s $_dev_status_out ]] && print -- "$(<$_dev_status_out)"
+    rm -f $_dev_status_out
+    add-zsh-hook -d precmd _dev_status_notice
+    unfunction _dev_status_notice
+    unset _dev_status_out
+  }
+  autoload -Uz add-zsh-hook && add-zsh-hook precmd _dev_status_notice
 }
