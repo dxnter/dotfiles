@@ -230,6 +230,8 @@ github_has_key() {
 add_key_to_github() {
 
     local title="$KEY_NAME (1Password)"
+    local granted_scope=false
+    local added=0
 
     if [ ! -x "$GH" ] || ! "$GH" auth status &> /dev/null; then
         copy_public_ssh_key_to_clipboard
@@ -239,12 +241,23 @@ add_key_to_github() {
 
     # Adding keys needs a scope that `gh auth login` doesn't request by default.
     if ! "$GH" auth status 2>&1 | grep -q "admin:public_key"; then
-        "$GH" auth refresh -h github.com -s admin:public_key
+        "$GH" auth refresh -h github.com -s admin:public_key && granted_scope=true
     fi
 
     github_has_key authentication \
         || "$GH" ssh-key add "$PUBLIC_KEY_FILE" --title "$title" --type authentication &> /dev/null
-    print_result $? "Add $PUBLIC_KEY_FILE to GitHub as an authentication key"
+    added=$?
+    print_result $added "Add $PUBLIC_KEY_FILE to GitHub as an authentication key"
+
+    # Hand the scope back once the key is on GitHub. gh's token sits in the
+    # keychain where anything running as you can use it, and admin:public_key
+    # would let it add an SSH key: lasting access to every repository.
+    if $granted_scope; then
+        "$GH" auth refresh -h github.com -r admin:public_key
+        print_result $? "Remove admin:public_key from gh's token"
+    fi
+
+    return $added
 
 }
 
