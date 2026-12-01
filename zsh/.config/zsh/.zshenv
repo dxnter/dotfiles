@@ -29,9 +29,11 @@ export GOPATH="${HOME}/go"
 export BUN_INSTALL="${HOME}/.bun"
 export PNPM_HOME="${XDG_DATA_HOME}/pnpm"
 
-# mise shims for every zsh, including the non-login `zsh -c` that GUI apps and agents spawn.
-# .zprofile prepends them again after path_helper, so login shells keep mise ahead of /usr/bin.
+# Herd's PHP and Composer, then mise shims, for every zsh, including the non-login `zsh -c`
+# that GUI apps, agents and MCP servers spawn. .zprofile prepends both again after path_helper,
+# so login shells keep them ahead of /usr/bin. mise goes last so it stays first on PATH.
 typeset -U path PATH
+[[ -d "${HOME}/Library/Application Support/Herd/bin" ]] && path=("${HOME}/Library/Application Support/Herd/bin" $path)
 [[ -d "${XDG_DATA_HOME}/mise/shims" ]] && path=("${XDG_DATA_HOME}/mise/shims" $path)
 
 # mise loads config.legacy.toml on macOS 13 and older (Darwin 22 and below).
