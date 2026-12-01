@@ -32,6 +32,9 @@ window-padding-color = extend
 background-opacity = 0.95
 background-blur = 20
 unfocused-split-opacity = 0.85
+# No ··· handle at the top on hover. It drags a split to a new position; without it,
+# splits still open, close and resize as before.
+drag-handle = never
 window-save-state = always
 
 # ── Cursor and input ──────────────────────────────────────────────────
