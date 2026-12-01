@@ -57,7 +57,12 @@
 [gpg "ssh"]
   # Written by `make ssh`; lets `git log --show-signature` verify your own commits
   allowedSignersFile = ~/.config/git/allowed_signers
-[url "git@github.com:"]
+# GitHub always goes over HTTPS with gh's keychain token, which can already
+# push anywhere, so an SSH remote only added 1Password prompts on background
+# fetches. 1Password approvals stay for SSH into machines.
+[url "https://github.com/"]
+    insteadOf = git@github.com:
+    insteadOf = ssh://git@github.com/
     insteadOf = github:
     insteadOf = gh:
 [pull]
