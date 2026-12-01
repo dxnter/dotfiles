@@ -34,6 +34,7 @@ ask_for_sudo
 ./activity_monitor.sh
 ./textedit.sh
 ./ui_and_ux.sh
+./power.sh
 
 # On a work Mac, MDM owns Software Update and the firewall, and the dock list is personal.
 if is_work_mac; then
