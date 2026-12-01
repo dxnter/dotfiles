@@ -44,7 +44,8 @@ function dev-status() {
   root=${DEV_STATUS_ROOT:-$HOME/dev}
   for g in $root/*(N/); do
     # A folder with no files at all, such as an empty ~/dev/oss, holds no work.
-    [[ -z $(print -l $g/**/*(N.D[1])) ]] && continue
+    # find stops at the first file; a **/* glob would walk every node_modules first.
+    [[ -z $(find $g -type f -print -quit 2>/dev/null) ]] && continue
     if [[ -e $g/.git ]] || [[ -z $(print -l $g/*/.git(N)) ]]; then
       targets+=$g
     else
