@@ -1,7 +1,7 @@
 #!/bin/zsh
 # dev-sync: make this Mac hold exactly the GitHub repositories it should.
 #
-#   - Every repository dxnter or the ClearSeek organization owns that is not
+#   - Every repository dxnter or the clearseek organization owns that is not
 #     archived, not a fork and not tagged `no-sync` is checked out at its
 #     standard path and registered as a
 #     T3 Code project. agent-config lives at ~/.agents, dotfiles at
@@ -25,7 +25,7 @@ DRY=0
 [[ ${1:-} == --dry-run ]] && DRY=1
 
 # Personal repositories first; an organization adds its own repositories.
-OWNERS=(dxnter ClearSeek)
+OWNERS=(dxnter clearseek)
 STATE="${XDG_CACHE_HOME:-$HOME/.cache}/dev-sync"
 TRASH_LIMIT=5
 # Ignored files a clean checkout may still hold: rebuilt by an install or a build.
