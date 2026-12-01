@@ -34,64 +34,37 @@ function tinker()
 # uncommitted changes, unpushed commits or branches, no remote, or not in git.
 # Repos may sit directly in ~/dev or one level down in a group folder such as
 # ~/dev/personal or ~/dev/oss. --fetch also checks for commits pushed from
-# another machine; --quiet prints one line or nothing.
+# another machine; --sync prints only what config-sync and dev-sync report.
 function dev-status() {
-  local fetch=0 quiet=0 arg root d g out="" n=0 dirty unpushed localonly behind b u t
-  local -a targets issues
+  local fetch=0 sync=0 arg root d g out="" n=0
+  local -a targets reply
   for arg in "$@"; do
-    case $arg in --fetch) fetch=1 ;; --quiet) quiet=1 ;; esac
+    case $arg in --fetch) fetch=1 ;; --sync) sync=1 ;; esac
   done
-  root=${DEV_STATUS_ROOT:-$HOME/dev}
-  for g in $root/*(N/); do
-    # A folder with no files at all, such as an empty ~/dev/oss, holds no work.
-    # find stops at the first file; a **/* glob would walk every node_modules first.
-    [[ -z $(find $g -type f -print -quit 2>/dev/null) ]] && continue
-    if [[ -e $g/.git ]] || [[ -z $(print -l $g/*/.git(N)) ]]; then
-      targets+=$g
-    else
-      targets+=($g/*(N/))
-    fi
-  done
-  for d in $targets; do
-    issues=()
-    if [[ ! -e $d/.git ]]; then
-      issues+="not in git"
-    else
-      if git -C $d remote get-url origin &>/dev/null; then
-        # A fetch that fails usually means the remote repository is gone,
-        # leaving this checkout as the only copy of its commits.
-        (( fetch )) && { GIT_TERMINAL_PROMPT=0 git -C $d fetch -q 2>/dev/null || issues+="fetch failed (remote gone?)"; }
+  if (( ! sync )); then
+    root=${DEV_STATUS_ROOT:-$HOME/dev}
+    for g in $root/*(N/); do
+      # A folder with no files at all, such as an empty ~/dev/oss, holds no work.
+      # find stops at the first file; a **/* glob would walk every node_modules first.
+      [[ -z $(find $g -type f -print -quit 2>/dev/null) ]] && continue
+      if [[ -e $g/.git ]] || [[ -z $(print -l $g/*/.git(N)) ]]; then
+        targets+=$g
       else
-        issues+="no remote"
+        targets+=($g/*(N/))
       fi
-      dirty=$(git -C $d status --porcelain 2>/dev/null | wc -l | tr -d ' ')
-      (( dirty )) && issues+="$dirty uncommitted"
-      # Commits ahead of a live upstream, and branches never pushed that hold
-      # commits no remote has. Branches whose upstream is [gone] were merged.
-      unpushed=0 localonly=0
-      while IFS='|' read -r b u t; do
-        if [[ -z $u ]]; then
-          [[ -n $(git -C $d log -1 --format=%h $b --not --remotes 2>/dev/null) ]] && (( localonly++ ))
-        elif [[ $t == *ahead* ]]; then
-          (( unpushed += ${${t#*ahead }%%[^0-9]*} ))
-        fi
-      done < <(git -C $d for-each-ref refs/heads --format='%(refname:short)|%(upstream:short)|%(upstream:track)')
-      (( unpushed )) && issues+="$unpushed unpushed commits"
-      (( localonly )) && issues+="$localonly never-pushed branches"
-      behind=$(git -C $d rev-list --count HEAD..@{u} 2>/dev/null)
-      (( behind )) && issues+="$behind behind"
+    done
+    for d in $targets; do
+      _dev_status_check $d $(( fetch ? 2 : 1 ))
+      if (( ${#reply} )); then
+        out+="  ${d#$root/}: ${(j:, :)reply}"$'\n'
+        (( n++ ))
+      fi
+    done
+    if (( n )); then
+      print -n -- "$out"
+    else
+      print "Every repo in ~/dev is committed and pushed."
     fi
-    if (( ${#issues} )); then
-      out+="  ${d#$root/}: ${(j:, :)issues}"$'\n'
-      (( n++ ))
-    fi
-  done
-  if (( quiet )); then
-    (( n )) && print "dev-status: $n repos in ~/dev hold work only on this Mac or are behind. Run dev-status."
-  elif (( n )); then
-    print -n -- "$out"
-  else
-    print "Every repo in ~/dev is committed and pushed."
   fi
   # config-sync's to-dos and what it couldn't apply, and whether it still runs.
   local csync=${XDG_CACHE_HOME:-$HOME/.cache}/config-sync
@@ -103,12 +76,74 @@ function dev-status() {
       print "config-sync: hasn't finished a run in over 3 days; see $csync/launchd.log"
   fi
   # What dev-sync (bin/dev-sync, run by launchd) couldn't fix, and whether it still runs.
-  local sync=${XDG_CACHE_HOME:-$HOME/.cache}/dev-sync
+  local dsync=${XDG_CACHE_HOME:-$HOME/.cache}/dev-sync
   if [[ -e $HOME/Library/LaunchAgents/local.dotfiles.dev-sync.plist ]]; then
-    [[ -n $(<$sync/problems 2>/dev/null) ]] && print -- "dev-sync:" && sed 's/^/  /' $sync/problems
-    local last=$(<$sync/last-run 2>/dev/null)
+    [[ -n $(<$dsync/problems 2>/dev/null) ]] && print -- "dev-sync:" && sed 's/^/  /' $dsync/problems
+    local last=$(<$dsync/last-run 2>/dev/null)
     (( $(date +%s) - ${last:-0} > 3 * 86400 )) &&
-      print "dev-sync: hasn't finished a run in over 3 days; see $sync/launchd.log"
+      print "dev-sync: hasn't finished a run in over 3 days; see $dsync/launchd.log"
   fi
   return 0
+}
+
+# Sets reply to what one checkout under ~/dev holds that no remote has.
+# Level 0 checks only what the prompt can't show (no remote, never-pushed
+# branches, not in git); 1 adds uncommitted, unpushed and behind; 2 also fetches.
+function _dev_status_check() {
+  local d=$1 level=${2:-1} b u t dirty behind unpushed=0 localonly=0
+  reply=()
+  if [[ ! -e $d/.git ]]; then
+    reply+="not in git"
+    return
+  fi
+  if git -C $d remote get-url origin &>/dev/null; then
+    # A fetch that fails usually means the remote repository is gone,
+    # leaving this checkout as the only copy of its commits.
+    (( level > 1 )) && { GIT_TERMINAL_PROMPT=0 git -C $d fetch -q 2>/dev/null || reply+="fetch failed (remote gone?)"; }
+  else
+    reply+="no remote"
+  fi
+  if (( level )); then
+    dirty=$(git -C $d status --porcelain 2>/dev/null | wc -l | tr -d ' ')
+    (( dirty )) && reply+="$dirty uncommitted"
+  fi
+  # Commits ahead of a live upstream, and branches never pushed that hold
+  # commits no remote has. Branches whose upstream is [gone] were merged.
+  while IFS='|' read -r b u t; do
+    if [[ -z $u ]]; then
+      [[ -n $(git -C $d log -1 --format=%h $b --not --remotes 2>/dev/null) ]] && (( localonly++ ))
+    elif [[ $t == *ahead* ]]; then
+      (( unpushed += ${${t#*ahead }%%[^0-9]*} ))
+    fi
+  done < <(git -C $d for-each-ref refs/heads --format='%(refname:short)|%(upstream:short)|%(upstream:track)')
+  (( level && unpushed )) && reply+="$unpushed unpushed commits"
+  (( localonly )) && reply+="$localonly never-pushed branches"
+  if (( level )); then
+    behind=$(git -C $d rev-list --count HEAD..@{u} 2>/dev/null)
+    (( behind )) && reply+="$behind behind"
+  fi
+}
+
+# On entering a repo under ~/dev, say once per shell if it holds work the prompt
+# can't show that exists only on this machine. Starship's git_status already
+# shows uncommitted (!), unpushed (⇡) and behind (⇣) for the current repo.
+typeset -gA _dev_status_seen
+function _dev_status_here() {
+  local root=${DEV_STATUS_ROOT:-$HOME/dev} rel g d
+  local -a reply
+  [[ $PWD == $root/* ]] || return
+  rel=${PWD#$root/}
+  g=$root/${rel%%/*}
+  # Same layout rule as dev-status: a group folder holds repos one level down.
+  if [[ -e $g/.git ]] || [[ -z $(print -l $g/*/.git(N)) ]]; then
+    d=$g
+  else
+    [[ $rel == */* ]] || return
+    rel=${rel#*/}
+    d=$g/${rel%%/*}
+  fi
+  (( ${+_dev_status_seen[$d]} )) && return
+  _dev_status_seen[$d]=1
+  _dev_status_check $d 0
+  (( ${#reply} )) && print -P -- "%F{8}dev-status: ${(j:, :)reply//\%/%%}, only on this Mac%f"
 }
