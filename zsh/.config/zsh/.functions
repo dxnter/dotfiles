@@ -105,7 +105,9 @@ function _dev_status_has_repo() {
 # Level 0 checks only what the prompt can't show (no remote, never-pushed
 # branches, not in git); 1 adds uncommitted, unpushed and behind; 2 also fetches.
 function _dev_status_check() {
-  local d=$1 level=${2:-1} b u t dirty behind unpushed=0 localonly=0
+  local d=$1 level=${2:-1} b u t c h dirty behind unpushed=0 localonly=0
+  local cutoff=$(( $(date +%s) - 90 * 86400 ))
+  local -a fresh unreached
   reply=()
   if [[ ! -e $d/.git ]]; then
     reply+="not in git"
@@ -123,14 +125,22 @@ function _dev_status_check() {
     (( dirty )) && reply+="$dirty uncommitted"
   fi
   # Commits ahead of a live upstream, and branches never pushed that hold
-  # commits no remote has. Branches whose upstream is [gone] were merged.
-  while IFS='|' read -r b u t; do
+  # commits no remote has. Branches whose upstream is [gone] were merged. A
+  # branch with no upstream untouched for 90 days was most likely pushed without
+  # -u and squash-merged, which leaves its commits on no remote, so it is skipped.
+  while IFS='|' read -r b u t c h; do
     if [[ -z $u ]]; then
-      [[ -n $(git -C $d log -1 --format=%h $b --not --remotes 2>/dev/null) ]] && (( localonly++ ))
+      (( c > cutoff )) && fresh+=$h
     elif [[ $t == *ahead* ]]; then
       (( unpushed += ${${t#*ahead }%%[^0-9]*} ))
     fi
-  done < <(git -C $d for-each-ref refs/heads --format='%(refname:short)|%(upstream:short)|%(upstream:track)')
+  done < <(git -C $d for-each-ref refs/heads --format='%(refname:short)|%(upstream:short)|%(upstream:track)|%(committerdate:unix)|%(objectname)')
+  # One walk finds which of those tips no remote has; a git call per branch took
+  # seconds in repos with hundreds of branches.
+  if (( ${#fresh} )); then
+    unreached=(${(f)"$(git -C $d rev-list $fresh --not --remotes 2>/dev/null | grep -Fx -f <(print -l $fresh))"})
+    for h in $fresh; do (( ${unreached[(Ie)$h]} )) && (( localonly++ )); done
+  fi
   (( level && unpushed )) && reply+="$unpushed unpushed commits"
   (( localonly )) && reply+="$localonly never-pushed branches"
   if (( level )); then
