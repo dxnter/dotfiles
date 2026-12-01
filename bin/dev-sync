@@ -1,8 +1,9 @@
 #!/bin/zsh
 # dev-sync: make this Mac hold exactly the GitHub repositories it should.
 #
-#   - Every repository dxnter owns that is not archived, not a fork and not
-#     tagged `no-sync` is checked out at its standard path and registered as a
+#   - Every repository dxnter or the ClearSeek organization owns that is not
+#     archived, not a fork and not tagged `no-sync` is checked out at its
+#     standard path and registered as a
 #     T3 Code project. agent-config lives at ~/.agents, dotfiles at
 #     ~/.dotfiles, a repository tagged `venture` in ~/dev/ventures, the rest in
 #     ~/dev/personal.
@@ -23,7 +24,8 @@ setopt pipefail
 DRY=0
 [[ ${1:-} == --dry-run ]] && DRY=1
 
-OWNER="dxnter"
+# Personal repositories first; an organization adds its own repositories.
+OWNERS=(dxnter ClearSeek)
 STATE="${XDG_CACHE_HOME:-$HOME/.cache}/dev-sync"
 TRASH_LIMIT=5
 # Ignored files a clean checkout may still hold: rebuilt by an install or a build.
@@ -74,6 +76,9 @@ dest_for() { # name topics
   esac
 }
 
+# Whether an owner/name slug belongs to one of OWNERS.
+owned() { (( ${${(L)OWNERS}[(Ie)${1%%/*}]} )) }
+
 # owner/name of a checkout's origin, lower case, from an https or ssh URL.
 origin_of() {
   git -C "$1" remote get-url origin 2>/dev/null |
@@ -83,22 +88,28 @@ origin_of() {
 # ---------------------------------------------------------------------------
 # What GitHub says. Act on nothing unless this listing succeeds.
 
-if ! listing=$(gh repo list "$OWNER" --limit 1000 --json name,isArchived,isFork,repositoryTopics \
-    --jq '.[] | [.name, .isArchived, .isFork, ([.repositoryTopics[]?.name] | join(","))] | @tsv' 2>&1); then
-  problem "couldn't list GitHub repositories: ${listing%%$'\n'*}"
-  finish
-fi
-if [[ -z $listing ]]; then
-  problem "GitHub listed no repositories for $OWNER; changed nothing"
-  finish
-fi
+typeset listing="" owner out
+for owner in $OWNERS; do
+  if ! out=$(gh repo list "$owner" --limit 1000 --json name,nameWithOwner,isArchived,isFork,repositoryTopics \
+      --jq '.[] | [.name, .nameWithOwner, .isArchived, .isFork, ([.repositoryTopics[]?.name] | join(","))] | @tsv' 2>&1); then
+    problem "couldn't list $owner's GitHub repositories: ${out%%$'\n'*}"
+    finish
+  fi
+  if [[ -z $out ]]; then
+    problem "GitHub listed no repositories for $owner; changed nothing"
+    finish
+  fi
+  listing+="$out"$'\n'
+done
 
 typeset -A active archived known
 typeset -a live
-typeset name is_archived is_fork topics lname dest out d slug here partial target
+typeset name full is_archived is_fork topics lname dest d slug here partial target
+# Keyed by lower-case owner/name, so two owners can't collide on a name.
 for line in "${(@f)listing}"; do
-  IFS=$'\t' read -r name is_archived is_fork topics <<<"$line"
-  lname=$(lower "$name")
+  [[ -n $line ]] || continue
+  IFS=$'\t' read -r name full is_archived is_fork topics <<<"$line"
+  lname=$(lower "$full")
   known[$lname]=1
   if [[ $is_archived == true ]]; then
     archived[$lname]=$name
@@ -126,13 +137,13 @@ fi
 for lname in ${(k)active}; do
   IFS=$'\t' read -r name dest <<<"${active[$lname]}"
   if [[ ! -e $dest ]] && (( DRY )); then
-    print "would clone $OWNER/$name into $(tilde "$dest") and register it"
+    print "would clone $lname into $(tilde "$dest") and register it"
     continue
   elif [[ ! -e $dest ]]; then
     mkdir -p "${dest:h}"
     partial="$dest.dev-sync-partial"
     rm -rf "$partial"
-    if out=$(git clone --quiet "https://github.com/$OWNER/$name.git" "$partial" 2>&1); then
+    if out=$(git clone --quiet "https://github.com/$lname.git" "$partial" 2>&1); then
       mv "$partial" "$dest"
     else
       rm -rf "$partial"
@@ -142,8 +153,8 @@ for lname in ${(k)active}; do
   elif [[ ! -e $dest/.git ]]; then
     problem "$name: $(tilde "$dest") exists but isn't a git checkout"
     continue
-  elif [[ $(origin_of "$dest") != $(lower "$OWNER/$name") ]]; then
-    problem "$name: $(tilde "$dest") is a checkout of $(origin_of "$dest"), not $OWNER/$name"
+  elif [[ $(origin_of "$dest") != "$lname" ]]; then
+    problem "$name: $(tilde "$dest") is a checkout of $(origin_of "$dest"), not $lname"
     continue
   fi
   if (( have_t3 && ! DRY )); then
@@ -177,8 +188,8 @@ clean() {
 trashed=0
 for d in $checkouts; do
   slug=$(origin_of "$d")
-  [[ $slug == $(lower "$OWNER")/* ]] || continue
-  lname=${slug#*/}
+  owned "$slug" || continue
+  lname=$slug
   here=$(tilde "$d")
   if (( ${+active[$lname]} )); then
     IFS=$'\t' read -r name dest <<<"${active[$lname]}"
