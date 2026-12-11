@@ -18,6 +18,9 @@
 #   - leaves Homebrew, mise, macOS preferences and VS Code extensions to you,
 #     because they install software or change system settings: their make
 #     target goes on a to-do list that new prompts and dev-status show
+#   - after T3 Code updates, checks that its theme still fits
+#     (bin/t3-theme-check); it adds a to-do only when the theme broke, and
+#     clears it once a later check passes
 #
 # On a work Mac (MISE_ENV=work) it keeps ~/.dotfiles and ~/.agents only, each
 # from the repository its origin names.
@@ -30,7 +33,7 @@
 #   config-sync --dry-run    say what a run would do; change nothing
 #   config-sync --undo NAME  move NAME back to the commit before its last sync,
 #                            and keep it there until a newer commit arrives
-#   config-sync --done KEY   clear a to-do (brew, mise, prefs, vscode, jobs);
+#   config-sync --done KEY   clear a to-do (brew, mise, prefs, vscode, jobs, t3-theme);
 #                            the matching make targets do this themselves
 #
 # CONFIG_SYNC_REMOTE replaces https://github.com/dxnter as the place to fetch
@@ -90,13 +93,16 @@ todo() { # key message
   notices+=("$2")
 }
 
+untodo() { # key
+  local f="$STATE/todo"
+  [[ -r $f ]] || return 0
+  grep -v "^$1"$'\t' "$f" >| "$f.new"
+  mv "$f.new" "$f"
+}
+
 if [[ $MODE == done ]]; then
   take_lock 30 || { print -u2 "config-sync: a run is in progress; try again"; exit 1 }
-  f="$STATE/todo"
-  if [[ -r $f ]]; then
-    grep -v "^$ARG"$'\t' "$f" >| "$f.new"
-    mv "$f.new" "$f"
-  fi
+  untodo "$ARG"
   exit 0
 fi
 
@@ -220,6 +226,20 @@ after_dotfiles() { # dir old new
   (( reload && ! DRY )) && notices+=("dotfiles updated to $(short "$d" "$3"): run exec zsh in open shells to load it")
 }
 
+# A T3 Code release can rename what the theme in t3/ styles. t3-theme-check
+# --if-changed exits 3 until T3 Code or the theme changes, so this is silent
+# unless an update broke the theme. Exit 2 means no T3 Code on this Mac.
+check_t3_theme() {
+  local check=$HOME/.dotfiles/bin/t3-theme-check
+  [[ -x $check ]] || return 0
+  (( DRY )) && { print "would check the T3 Code theme if T3 Code or the theme changed"; return }
+  "$check" --if-changed &>/dev/null
+  case $? in
+    (0) untodo t3-theme ;;
+    (1) todo t3-theme "the T3 Code theme no longer fits T3 Code: run t3-theme-check" ;;
+  esac
+}
+
 after_agents() { # dir old new
   [[ -x $1/install.sh ]] || return
   (( DRY )) && { print "would run install.sh"; return }
@@ -298,4 +318,5 @@ for name in ${(ko)dests}; do
   esac
 done
 
+check_t3_theme
 finish

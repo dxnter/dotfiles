@@ -1,0 +1,143 @@
+#!/usr/bin/env -S python3 -I
+# t3-theme-check: does a T3 Code theme still fit the installed T3 Code?
+#
+# A theme leans on T3 Code in three ways, and a release can break each one
+# without an error anywhere: a color role is renamed, a selector stops
+# matching, or a CSS variable the theme overrides is no longer read. This
+# reads the web client inside the installed app (app.asar, no server needed)
+# and checks every theme in ~/.t3/userdata/themes against it:
+#
+#   - roles: each role the theme sets still exists; roles the app added since
+#     are listed, because the theme then shows T3 Code's derived color there
+#   - selectors: each attribute and class the CSS uses is either on T3 Code's
+#     own list of stable selectors, or still appears in the app's code
+#   - variables: each CSS variable the theme overrides (other than its own
+#     --ivy-*) is still read with var() somewhere in the app
+#
+# Presence is evidence, not proof: a selector can still exist and no longer
+# match the element it used to. A pass means "nothing obviously broke"; look
+# at the app after a big release either way.
+#
+#   t3-theme-check               check every theme, print a report
+#   t3-theme-check --if-changed  check only when T3 Code or a theme changed since
+#                                the last run; print nothing when neither did
+#   t3-theme-check FILE...       check these theme files instead
+#
+# Exit 0 when nothing broke, 1 when something did, 2 when the app is missing,
+# and 3 when --if-changed found nothing new to check.
+import hashlib, json, os, re, struct, sys
+from pathlib import Path
+
+APP = Path(os.environ.get("T3_APP", "/Applications/T3 Code (Beta).app"))
+THEMES = Path.home() / ".t3/userdata/themes"
+STAMP = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "t3-theme-check/last"
+CLIENT = "apps/server/dist/client/assets/"
+
+
+def app_version():
+    plist = (APP / "Contents/Info.plist").read_text(errors="ignore")
+    m = re.search(r"<key>CFBundleShortVersionString</key>\s*<string>([^<]+)</string>", plist)
+    return m.group(1) if m else "unknown"
+
+
+def client_source():
+    """Every .js and .css file of the web client, read out of app.asar."""
+    with open(APP / "Contents/Resources/app.asar", "rb") as f:
+        _, header_size, _, json_len = struct.unpack("<4I", f.read(16))
+        header = json.loads(f.read(json_len))
+        base = 8 + header_size
+        parts = []
+
+        def walk(node, path):
+            for name, entry in node.get("files", {}).items():
+                full = f"{path}{name}"
+                if "files" in entry:
+                    walk(entry, full + "/")
+                elif full.startswith(CLIENT) and full.endswith((".js", ".css")) and not entry.get("unpacked"):
+                    f.seek(base + int(entry["offset"]))
+                    parts.append(f.read(entry["size"]).decode("utf-8", "ignore"))
+
+        walk(header, "")
+    return "\n".join(parts)
+
+
+def app_contract(src):
+    roles = None
+    for m in re.finditer(r"`([A-Za-z.]+)`\.split\(`\.`\)", src):
+        if "sidebarRowSelected" in m.group(1):
+            roles = set(m.group(1).split("."))
+    stable = set(re.findall(r"\{selector:`([^`]+)`,styles:", src))
+    return roles, stable
+
+
+def check(theme_path, src, roles, stable):
+    theme = json.loads(theme_path.read_text())
+    fails, notes = [], []
+
+    used = set(theme.get("colors", {}))
+    for variant in theme.get("variants", {}).values():
+        used |= set(variant)
+    if roles is None:
+        fails.append("could not find T3 Code's list of color roles; the theme format may have changed")
+    else:
+        for r in sorted(used - roles):
+            fails.append(f"role `{r}` no longer exists")
+        missing = sorted(roles - used - {"canvas", "accent"})
+        if missing:
+            notes.append(f"T3 Code has roles this theme leaves to defaults: {', '.join(missing)}")
+
+    css = re.sub(r"/\*.*?\*/", "", theme.get("css", ""), flags=re.S)
+    selectors = " ".join(re.findall(r"([^{}]+)\{", css))
+    stable_text = " ".join(stable)
+    for attr, value in sorted(set(re.findall(r"\[([\w-]+)(?:[~|^$*]?=\"([^\"]*)\")?\]", selectors))):
+        shown = f'[{attr}="{value}"]' if value else f"[{attr}]"
+        if shown in stable or (not value and f"[{attr}" in stable_text):
+            continue
+        found_attr = re.search(rf'"{re.escape(attr)}"\s*:|\b{re.escape(attr)}[:=\]]', src)
+        found_value = not value or f"`{value}`" in src or f'"{value}"' in src
+        if not (found_attr and found_value):
+            fails.append(f"selector {shown} no longer appears in T3 Code")
+    for cls in sorted(set(re.findall(r"\.([A-Za-z_][\w-]*)", selectors)) - {"dark", "lucide"}):
+        if f".{cls}" in stable_text:
+            continue
+        if not re.search(rf"(?<![\w-]){re.escape(cls)}(?![\w-])", src):
+            fails.append(f"class .{cls} no longer appears in T3 Code")
+
+    for var in sorted(set(re.findall(r"(--[\w-]+)\s*:", css))):
+        if var.startswith("--ivy-"):
+            continue
+        if f"var({var}" not in src:
+            fails.append(f"T3 Code no longer reads {var}, so overriding it does nothing")
+    return fails, notes
+
+
+def main(args):
+    if_changed = "--if-changed" in args
+    files = [Path(a) for a in args if not a.startswith("--")] or sorted(THEMES.glob("*.json"))
+    if not (APP / "Contents/Resources/app.asar").exists():
+        print(f"t3-theme-check: T3 Code not found at {APP}", file=sys.stderr)
+        return 2
+    version = app_version()
+    themes = hashlib.sha256(b"".join(p.read_bytes() for p in files)).hexdigest()[:12]
+    stamp = f"{version} {themes}"
+    if if_changed and STAMP.exists() and STAMP.read_text().startswith(stamp + " "):
+        return 3
+    src = client_source()
+    roles, stable = app_contract(src)
+    broken = False
+    print(f"T3 Code {version}: {len(roles or [])} color roles, {len(stable)} stable selectors")
+    for path in files:
+        fails, notes = check(path, src, roles, stable)
+        broken |= bool(fails)
+        print(f"\n{path.name}: {'needs an update' if fails else 'ok'}")
+        for line in fails:
+            print(f"  ✗ {line}")
+        for line in notes:
+            print(f"  · {line}")
+    STAMP.parent.mkdir(parents=True, exist_ok=True)
+    STAMP.write_text(f"{stamp} {'broken' if broken else 'ok'}\n")
+    return 1 if broken else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
