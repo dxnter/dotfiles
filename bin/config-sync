@@ -14,7 +14,7 @@
 #     or untracked, and every new commit is signed by an SSH signing key on
 #     the GitHub account. It never merges, rebases or resets.
 #   - redoes what a pull alone doesn't: links for added files, bat's theme
-#     cache, Ghostty's config, agent-config's install.sh
+#     cache, T3 Code's theme, Ghostty's config, agent-config's install.sh
 #   - leaves Homebrew, mise, macOS preferences and VS Code extensions to you,
 #     because they install software or change system settings: their make
 #     target goes on a to-do list that new prompts and dev-status show
@@ -193,6 +193,8 @@ after_dotfiles() { # dir old new
   # stow links file by file, so an added file needs its link.
   local links=0
   [[ $changed == *$'\t'symlink_dirs* ]] && links=1
+  # T3 Code's themes are copies (see create_symlinks.sh), so any change recopies them.
+  [[ $changed == *$'\t't3/* ]] && links=1
   local line st file
   for line in ${(f)changed}; do
     st=${line%%$'\t'*} file=${line#*$'\t'}

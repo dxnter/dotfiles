@@ -84,6 +84,8 @@ cask "chatgpt"
 # Fonts
 cask "font-fira-code"
 cask "font-jetbrains-mono" # Ghostty and VS Code
+cask "font-inter" # T3 Code theme
+cask "font-geist-mono" # T3 Code theme
 
 if work
   cask "jetbrains-toolbox"

@@ -146,6 +146,8 @@ It fetches over HTTPS through `gh`, so it never asks 1Password for the SSH key, 
 
 A work Mac runs it too, for `~/.dotfiles` and `~/.agents` only: it has no dev-sync and holds no personal repositories, and the Brewfile and mise already pick the work lists there.
 
+The T3 Code theme in [`t3/`](t3) is copied into `~/.t3/userdata/themes` rather than linked, because T3 Code skips a theme that is a symlink; `make links` and config-sync recopy it when it changes.
+
 Run `config-sync --dry-run` to see what a run would do, and `config-sync --undo dotfiles` to step back to the commit before the last sync; it stays there until a newer commit reaches GitHub.
 
 <h2 id="adding-dotfiles">⏫ Adding Dotfiles</h2>

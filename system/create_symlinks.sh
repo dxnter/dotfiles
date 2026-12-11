@@ -41,6 +41,12 @@ main() {
     if command -v bat &>/dev/null; then
         execute "bat cache --build" "Built bat theme cache"
     fi
+
+    # T3 Code skips a theme that is a symlink, so its themes are copied in
+    if [ -d "$HOME/.t3/userdata" ]; then
+        execute "mkdir -p \"$HOME/.t3/userdata/themes\" && cp \"$DOTFILES_DIR\"/t3/*.json \"$HOME/.t3/userdata/themes/\"" \
+            "Copied T3 Code themes"
+    fi
 }
 
 main
