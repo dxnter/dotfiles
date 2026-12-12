@@ -68,3 +68,15 @@ export MINIO_ROOT_PASSWORD="password"
 
 # Machine-local overrides and secrets (never committed): keychain-backed variables, etc.
 [[ -f "${HOME}/.zshenv.local" ]] && source "${HOME}/.zshenv.local"
+
+# GitHub Packages: ~/.npmrc reads its token from GITHUB_PACKAGES_TOKEN. gh's
+# own token can read packages (once per Mac: gh auth refresh -s read:packages).
+# It is fetched when npm or pnpm runs, not when a shell starts. Not on a work
+# Mac, whose registries are its own.
+if [[ ",${MISE_ENV}," != *",work,"* ]]; then
+  _with_packages_token() {
+    GITHUB_PACKAGES_TOKEN="${GITHUB_PACKAGES_TOKEN:-$(gh auth token 2>/dev/null)}" command "$@"
+  }
+  npm() { _with_packages_token npm "$@"; }
+  pnpm() { _with_packages_token pnpm "$@"; }
+fi

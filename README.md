@@ -109,6 +109,16 @@ export TF_VAR_local_state_passphrase="$(security find-generic-password -s tf-sta
 
 Store a value with `security add-generic-password -a "$USER" -s <service> -w '<value>' -U`.
 
+<h4 id="github-packages">GitHub Packages</h4>
+
+Private `@dxnter` packages install from GitHub Packages. `~/.npmrc` reads the token from `GITHUB_PACKAGES_TOKEN`, and `npm` and `pnpm` are zsh functions that fill it with `gh auth token` as they run, so no token is stored and starting a shell runs nothing. `gh`'s token needs the scope once per Mac:
+
+```bash
+gh auth refresh -s read:packages
+```
+
+A work Mac gets neither `~/.npmrc` nor the functions.
+
 <h4 id="gitconfiglocal">`~/.gitconfig.local`</h4>
 
 Included after `~/.gitconfig`. Keep the Git identity and signing key here. `make ssh` fills in the signing settings so commits are signed by the Mac's own key:

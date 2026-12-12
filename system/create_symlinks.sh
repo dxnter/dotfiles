@@ -14,6 +14,11 @@ create_symlinks() {
 
     while read -r PKG; do
 
+        # A work Mac's ~/.npmrc belongs to its own registries.
+        if [[ "$PKG" == "npm" ]] && is_work_mac; then
+            continue
+        fi
+
         # Move files that would block stow into backup/ rather than deleting them.
         # Matches stow 2.4's "over existing target <path> since ..." message.
         "$stow" --dir="$DOTFILES_DIR" --target="$HOME" --no --verbose "$PKG" 2>&1 \
