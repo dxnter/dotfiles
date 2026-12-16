@@ -64,7 +64,11 @@ esac
 mkdir -p "$STATE"
 
 # One run at a time. --undo and --done wait briefly for a run to finish.
-lock="$STATE/lock"
+# zsh runs an EXIT trap set inside a function when that function returns, so
+# the one cleanup trap is set here, at script level, and functions only record
+# what it should remove.
+lock="$STATE/lock" held_lock=0 tmp_signers=""
+trap '(( held_lock )) && rmdir "$lock" 2>/dev/null; [[ -n $tmp_signers ]] && rm -f "$tmp_signers"' EXIT
 take_lock() {
   local tries=${1:-0}
   until mkdir "$lock" 2>/dev/null; do
@@ -75,7 +79,7 @@ take_lock() {
     (( tries-- > 0 )) || return 1
     sleep 1
   done
-  trap 'rmdir "$lock" 2>/dev/null' EXIT
+  held_lock=1
 }
 
 tilde() { print -r -- "${1/#$HOME/~}" }
@@ -172,7 +176,7 @@ read_signers() {
   keys=$(gh api "users/$OWNER/ssh_signing_keys" --jq '.[] | "* namespaces=\"git\" \(.key)"' 2>/dev/null) && [[ -n $keys ]] || return 1
   # A dry run checks against the keys it just read but keeps no copy.
   if (( DRY )) && [[ $SIGNERS == "$STATE/allowed_signers" ]]; then
-    SIGNERS=$(mktemp) && trap 'rm -f "$SIGNERS"; rmdir "$lock" 2>/dev/null' EXIT
+    SIGNERS=$(mktemp) && tmp_signers=$SIGNERS
   fi
   print -r -- "$keys" >| "$SIGNERS"
 }
