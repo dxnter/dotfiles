@@ -12,7 +12,8 @@
 #     run never asks 1Password for the SSH key
 #   - fast-forwards only when the checkout is on main with nothing uncommitted
 #     or untracked, and every new commit is signed by an SSH signing key on
-#     the GitHub account. It never merges, rebases or resets.
+#     the GitHub account or is GitHub's merge of a pull request whose commits
+#     all are (see merged_pr). It never merges, rebases or resets.
 #   - redoes what a pull alone doesn't: links for added files, bat's theme
 #     cache, T3 Code's theme, Ghostty's config, agent-config's install.sh
 #   - leaves Homebrew, mise, macOS preferences and VS Code extensions to you,
@@ -195,6 +196,36 @@ signed() { # dir commit
     verify-commit "$2" &>/dev/null
 }
 
+# Merging a pull request on GitHub makes a commit that GitHub signs with its own
+# web-flow key, not one of ours. That key also signs merges and commits made
+# through the API with a stolen token, so it isn't trusted by itself. A
+# web-flow commit passes when it merges a pull request into main, every commit
+# on the pull request passes signed(), and its tree is exactly what merging
+# them onto its first parent gives. That covers squash and merge-commit merges;
+# a rebase merge rewrites each commit and is still reported.
+WEB_FLOW_KEY=B5690EEEBB952194
+merged_pr() { # dir commit; uses the loop's $name and $url
+  local d=$1 c=$2 parent pr pr_head tree t
+  [[ $(git -C "$d" log -1 --format=%GK "$c" 2>/dev/null) == $WEB_FLOW_KEY ]] || return 1
+  parent=$(git -C "$d" rev-parse --verify --quiet "$c^1") || return 1
+  # GitHub only says which pull request to look at; everything after this is
+  # checked here.
+  pr=$(gh api "repos/$OWNER/$name/commits/$c/pulls" \
+    --jq "[.[] | select(.merged_at != null and .base.ref == \"$BRANCH\")][0] | \"\(.number) \(.head.sha)\"" 2>/dev/null)
+  [[ $pr =~ '^[0-9]+ [0-9a-f]{40}$' ]] || return 1
+  pr_head=${pr#* } pr=${pr%% *}
+  git -C "$d" fetch --quiet --no-tags "$url" "refs/pull/$pr/head" &>/dev/null || return 1
+  git -C "$d" cat-file -e "$pr_head^{commit}" 2>/dev/null || return 1
+  [[ -n $(git -C "$d" rev-list -1 "$parent..$pr_head") ]] || return 1
+  for t in ${(f)"$(git -C "$d" rev-list "$parent..$pr_head")"}; do
+    signed "$d" "$t" || return 1
+  done
+  tree=$(git -C "$d" merge-tree --write-tree "$parent" "$pr_head" 2>/dev/null) || return 1
+  [[ $tree == $(git -C "$d" rev-parse "$c^{tree}") ]]
+}
+
+trusted() { signed "$1" "$2" || merged_pr "$1" "$2" }
+
 # What a pull alone doesn't do. Changed paths are "status<TAB>path" lines.
 after_dotfiles() { # dir old new
   local d=$1 changed pkg reload=0
@@ -296,16 +327,16 @@ for name in ${(ko)dests}; do
   fi
   unsigned=()
   for c in ${(f)"$(git -C "$d" rev-list "$head..$remote")"}; do
-    signed "$d" "$c" || unsigned+=$(short "$d" "$c")
+    trusted "$d" "$c" || unsigned+=$(short "$d" "$c")
   done
   if (( $#unsigned && ! signers_fresh )) && read_signers; then
     signers_fresh=1 unsigned=()
     for c in ${(f)"$(git -C "$d" rev-list "$head..$remote")"}; do
-      signed "$d" "$c" || unsigned+=$(short "$d" "$c")
+      trusted "$d" "$c" || unsigned+=$(short "$d" "$c")
     done
   fi
   if (( $#unsigned )); then
-    problem "$name: ${#unsigned} of $(commits $n) not signed by a key on GitHub (${(j:, :)unsigned}); check them, then run git -C $here pull --ff-only"
+    problem "$name: ${#unsigned} of $(commits $n) not signed by a key on GitHub or a checked pull request merge (${(j:, :)unsigned}); check them, then run git -C $here pull --ff-only"
     continue
   fi
   if (( DRY )); then
