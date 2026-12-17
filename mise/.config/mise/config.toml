@@ -8,7 +8,7 @@ idiomatic_version_file_enable_tools = ["node"]
 
 [tools]
 # Runtimes
-node = "26"
+node = "26.15.1"
 pnpm = "latest"
 bun = "latest"
 python = "latest"
