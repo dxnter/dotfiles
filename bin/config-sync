@@ -112,11 +112,13 @@ if [[ $MODE == done ]]; then
 fi
 
 typeset -A dests
+work_mac=0
 typeset line
 # A work Mac runs no dev-sync and holds no personal repositories: it keeps
 # ~/.dotfiles and ~/.agents, each from the repository its origin names (the work
 # Mac's ~/.agents is northwestern-agent-config, not agent-config).
 if [[ ",${MISE_ENV:-}," == *",work,"* ]] || grep -qsE 'MISE_ENV=.*work' "$HOME/.zshenv.local"; then
+  work_mac=1
   for line in $HOME/.dotfiles $HOME/.agents; do
     [[ -d $line/.git ]] && dests[$(origin_name "$line")]=$line
   done
@@ -352,6 +354,16 @@ for name in ${(ko)dests}; do
     ($HOME/.agents) after_agents "$d" "$head" "$remote" ;;
   esac
 done
+
+# WakaTime may be set up after the dotfiles pull. Only merge missing rules.
+waka="$HOME/.dotfiles/bin/wakatime-projects"
+if (( ! work_mac )) && [[ ${dests[dotfiles]:-} == "$HOME/.dotfiles" && -x $waka ]]; then
+  if (( DRY )); then
+    "$waka" --dry-run
+  elif ! "$waka"; then
+    problem "dotfiles: could not apply WakaTime project rules"
+  fi
+fi
 
 check_t3_theme
 finish

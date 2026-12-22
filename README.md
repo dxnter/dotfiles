@@ -156,6 +156,10 @@ It fetches over HTTPS through `gh`, so it never asks 1Password for the SSH key, 
 
 A work Mac runs it too, for `~/.dotfiles` and `~/.agents` only: it has no dev-sync and holds no personal repositories, and the Brewfile and mise already pick the work lists there.
 
+On personal Macs, [`bin/wakatime-projects`](bin/wakatime-projects) adds missing [WakaTime project rules](https://github.com/wakatime/wakatime-cli/blob/develop/USAGE.md#projectmap) during config-sync once a local WakaTime config exists. The API key stays in that private file. Existing rules take precedence. The helper leaves symlinks alone and reports them through `dev-status`.
+
+Activity in `~/dev/personal`, `~/dev/ventures` and `~/dev/oss` uses the checkout folder name. T3 and Codex worktrees use the repository directory in their paths. T3 scratch sessions share the name `T3 Scratch` so generated folder names stay out of project lists. A file inside a mapped repository still counts toward that repository even when the agent runs from scratch. The rules apply to future activity.
+
 The T3 Code theme in [`t3/`](t3) is copied into `~/.t3/userdata/themes` rather than linked, because T3 Code skips a theme that is a symlink; `make links` and config-sync recopy it when it changes. It styles parts of T3 Code that a release can rename. [`bin/t3-theme-check`](bin/t3-theme-check) reads the installed app and names any color role, selector or CSS variable the theme uses that the app no longer has. config-sync runs it after T3 Code or the theme changes and stays silent unless the theme broke; a to-do then says so until a check passes. Run it yourself after editing the theme.
 
 Run `config-sync --dry-run` to see what a run would do, and `config-sync --undo dotfiles` to step back to the commit before the last sync; it stays there until a newer commit reaches GitHub.

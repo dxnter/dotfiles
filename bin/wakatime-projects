@@ -1,0 +1,81 @@
+#!/usr/bin/env -S python3 -I
+"""Add missing project rules to WakaTime's private config on a personal Mac."""
+
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+# WakaTime uses the first matching rule. Capture groups start at {0}.
+# Match repository files even when the agent's working directory is elsewhere.
+RULES = (
+    r"^/Users/[^/]+/dev/(personal|ventures|oss)/([^/]+)(/|$) = {1}",
+    r"^/Users/[^/]+/\.t3/worktrees/([^/]+)/ = {0}",
+    r"^/Users/[^/]+/\.codex/worktrees/[^/]+/([^/]+)(/|$) = {0}",
+    r"^/Users/[^/]+/\.t3/scratch(/|$) = T3 Scratch",
+)
+
+
+def add_rules(text):
+    lines = text.splitlines(keepends=True)
+    ending = "\r\n" if "\r\n" in text else "\n"
+    start = None
+    end = len(lines)
+    for index, line in enumerate(lines):
+        section = re.match(r"\s*\[([^]]+)\]", line)
+        if not section:
+            continue
+        if start is not None:
+            end = index
+            break
+        if section[1].lower() == "projectmap":
+            start = index + 1
+
+    # Keep local overrides ahead of the shared rules. Don't reserialize the
+    # credentials, multiline settings or comments in the rest of the file.
+    existing = lines[start:end] if start is not None else []
+    keys = {line.partition("=")[0].strip() for line in existing}
+    missing = [rule for rule in RULES if rule.partition("=")[0].strip() not in keys]
+    if not missing:
+        return text
+    before = "".join(lines[:end])
+    if before and not before.endswith("\n"):
+        before += ending
+    if start is None:
+        before += (ending if before else "") + "[projectmap]" + ending
+    return before + ending.join(missing) + ending + "".join(lines[end:])
+
+
+def main():
+    home = Path.home()
+    config = Path(os.environ.get("WAKATIME_HOME", home)) / ".wakatime.cfg"
+    if not config.exists() and not os.environ.get("WAKATIME_HOME"):
+        config = Path(os.environ.get("XDG_CONFIG_HOME", home / ".config")) / "wakatime/wakatime.cfg"
+    if not config.is_file():
+        return
+    if config.is_symlink():
+        sys.exit("WakaTime config is a symlink; add the rules to its source")
+    original = config.read_bytes()
+    updated = add_rules(original.decode()).encode()
+    if updated == original:
+        return
+    if "--dry-run" in sys.argv:
+        print("would add WakaTime project rules")
+        return
+
+    # The file contains an API key. Write privately and replace it in one step.
+    with tempfile.NamedTemporaryFile(dir=config.parent, delete=False) as tmp:
+        try:
+            tmp.write(updated)
+            tmp.flush()
+            if config.read_bytes() != original:
+                sys.exit("WakaTime config changed during sync")
+            os.replace(tmp.name, config)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+    print("Added WakaTime project rules")
+
+
+if __name__ == "__main__":
+    main()
