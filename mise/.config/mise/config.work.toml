@@ -9,3 +9,5 @@ actionlint = "latest"
 shellcheck = "latest"
 zizmor = "latest"
 "pipx:gitingest" = "latest"
+# GitHub Copilot CLI: the work AI allocation comes through GitHub
+"github:github/copilot-cli" = "latest"
