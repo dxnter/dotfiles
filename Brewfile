@@ -79,7 +79,7 @@ cask "cleanshot"
 
 # AI
 cask "claude"
-cask "chatgpt"
+cask "chatgpt" unless work
 
 # Fonts
 cask "font-fira-code"
