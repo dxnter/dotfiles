@@ -33,6 +33,12 @@ main() {
         export MISE_ENV="legacy"
     fi
 
+    # Same as .zshenv: every Mac but a work one adds config.personal.toml.
+    case ",$MISE_ENV," in
+        *,work,*) ;;
+        *) export MISE_ENV="${MISE_ENV:+$MISE_ENV,}personal" ;;
+    esac
+
     # Unauthenticated GitHub API calls are limited to 60 an hour, which a full
     # install can exceed. Reuse the GitHub CLI login when there is one.
     if [ -z "$GITHUB_TOKEN" ] && cmd_exists "gh" && gh auth token &> /dev/null; then

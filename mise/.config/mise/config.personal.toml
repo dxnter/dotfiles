@@ -1,0 +1,16 @@
+# Loaded on top of config.toml when MISE_ENV includes personal: every Mac but a
+# work one (.zshenv sets it). Tools released from private repositories,
+# which a work Mac has no token to read.
+
+[settings]
+# gh keeps its token in the macOS keychain, where mise can't read it.
+github.credential_command = "gh auth token"
+# mise asks its maintainer's proxy (mise-versions.jdx.dev) first, which can't
+# read a private repository and would only learn its name.
+versions_host_exclude = ["dxnter/home-lab"]
+
+[tools]
+# lab deploys a Site to Home Lab. mise checks each download against the
+# release's checksums.txt. Home Lab's own CI builds it, so it skips the 24-hour
+# hold mise puts on new releases.
+"github:dxnter/home-lab" = { version = "latest", version_prefix = "lab-v", rename_exe = "lab", minimum_release_age = "0s" }
