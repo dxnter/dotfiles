@@ -111,8 +111,6 @@ else
 
   # Network and security
   cask "tailscale-app"
-  # Little Snitch 6 needs macOS 14, and there is no older cask to pin.
-  cask "little-snitch" unless legacy_macos
   cask legacy_macos ? "dxnter/dotfiles/protonvpn@ventura" : "protonvpn"
 
   # Media
