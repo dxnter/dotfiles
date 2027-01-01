@@ -119,5 +119,6 @@ else
 
   # Design and writing
   cask "bambu-studio"
+  cask "freecad"
   cask "basictex"
 end
